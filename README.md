@@ -1,0 +1,130 @@
+# CreditGuard-MLOps
+
+Production-grade loan default prediction pipeline on the **Home Credit Default Risk** dataset, with a full MLOps lifecycle: versioned data (DVC), tracked experiments (MLflow), CI/CD to Railway, drift monitoring (Evidently), and automated retraining.
+
+See [`CLAUDE.md`](./CLAUDE.md) for the phase plan, conventions, and current status.
+
+## Repo layout
+
+```
+src/data/       loading (load.py) + schema validation (validate.py)
+src/features/   reusable sklearn/imblearn pipeline (pipeline.py, build_features.py)
+src/models/     training scripts (Phase 2)
+src/api/        FastAPI serving app (Phase 3)
+notebooks/      EDA only — no production logic
+tests/          pytest suite (runs offline on synthetic data)
+data/raw/       DVC-tracked, gitignored raw CSVs
+data/processed/ DVC-tracked processed datasets
+models/         MLflow artifacts + fitted feature pipeline (gitignored)
+```
+
+## Environment setup
+
+Python 3.11 recommended.
+
+### Windows (PowerShell)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### macOS / Linux (bash)
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+## Run the tests (offline, no dataset needed)
+
+```bash
+pytest
+```
+The suite uses a synthetic Home-Credit-shaped dataset (`tests/conftest.py`), so it passes before the real data is pulled.
+
+---
+
+## Phase 0 — Setup (network operations)
+
+> These steps hit the network / require credentials. Run them once your Kaggle
+> credentials are in place. `dvc` and `kaggle` are installed by `requirements.txt`.
+
+### 1. Initialize git + DVC
+```bash
+git init
+dvc init
+git commit -m "chore: scaffold CreditGuard-MLOps"
+```
+
+### 2. Configure a local DVC remote (swap to S3 later)
+```bash
+# Local remote one directory up from the repo
+dvc remote add -d localremote ../dvc-storage
+git add .dvc/config && git commit -m "chore: add local DVC remote"
+
+# --- Later: switch to S3 ---
+# dvc remote add -d s3remote s3://your-bucket/creditguard
+# dvc remote modify s3remote region <region>
+```
+
+### 3. MLflow local tracking
+Tracking URI and experiment name are set in `src/config.py`:
+- Backend store: `sqlite:///mlflow.db`
+- Artifacts: `./mlruns`
+
+Launch the UI when you want to inspect runs:
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+```
+
+### 4. Pull the Home Credit Default Risk dataset via Kaggle API
+
+**Prerequisite (one-time):** create a Kaggle API token
+(<https://www.kaggle.com/settings> → *Create New Token*) and place `kaggle.json`:
+- Windows: `%USERPROFILE%\.kaggle\kaggle.json`
+- macOS/Linux: `~/.kaggle/kaggle.json` (then `chmod 600 ~/.kaggle/kaggle.json`)
+
+You must also accept the competition rules on the Kaggle competition page.
+
+```bash
+# Download + unzip the competition data into data/raw/
+kaggle competitions download -c home-credit-default-risk -p data/raw/
+cd data/raw && unzip -o home-credit-default-risk.zip && cd ../..
+
+# Track the large raw files with DVC (never committed to git)
+dvc add data/raw/application_train.csv \
+        data/raw/application_test.csv \
+        data/raw/bureau.csv \
+        data/raw/previous_application.csv
+git add data/raw/*.dvc data/raw/.gitignore
+git commit -m "data: track raw Home Credit tables with DVC"
+dvc push
+```
+
+---
+
+## Phase 1 — Data Layer
+
+Build processed datasets and the serialized feature pipeline:
+```bash
+python -m src.features.build_features
+```
+Outputs `data/processed/{train,test}.csv` and `models/feature_pipeline.joblib`.
+
+Version the processed data:
+```bash
+dvc add data/processed/train.csv data/processed/test.csv
+git add data/processed/*.dvc data/processed/.gitignore
+git commit -m "data: track processed datasets with DVC"
+dvc push
+```
+
+### Design guarantees (enforced by `tests/`)
+- The feature pipeline is **joblib-serializable** and identical at train & inference.
+- **SMOTE runs on training folds only** (inside the imblearn training pipeline),
+  never on validation/test — no leakage.
+- Schema validation (`src/data/validate.py`) **fails loudly** on drift.
+- No NaNs survive preprocessing; unseen categories fall back to the target prior.

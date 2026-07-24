@@ -1,0 +1,44 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+
+# --- Virtualenv ---
+.venv/
+venv/
+env/
+
+# --- Data (DVC-tracked; never commit raw/processed data to git) ---
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+# Keep the DVC pointer files, ignore the actual data
+!data/raw/*.dvc
+!data/processed/*.dvc
+
+# --- Models / MLflow artifacts ---
+models/*
+!models/.gitkeep
+mlruns/
+mlflow.db
+*.joblib
+*.pkl
+
+# --- Evidently / monitoring output ---
+reports/
+*.html
+
+# --- Secrets / credentials ---
+.env
+kaggle.json
+*.key
+
+# --- OS ---
+.DS_Store
+Thumbs.db
