@@ -1,0 +1,62 @@
+"""API tests — hermetic: a tiny model is trained on synthetic fixtures and
+pointed at the service, so no real artifact or dataset is required."""
+import math
+
+import joblib
+import pytest
+from fastapi.testclient import TestClient
+from sklearn.linear_model import LogisticRegression
+
+from src.api import app as appmod
+from src.features.pipeline import build_training_pipeline, split_feature_columns
+
+
+def _json_safe(d):
+    return {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in d.items()}
+
+
+@pytest.fixture
+def trained_model_path(tmp_path, train_df):
+    num, cat = split_feature_columns(train_df)
+    y = train_df["TARGET"]
+    X = train_df.drop(columns=["TARGET"])
+    pipe = build_training_pipeline(num, cat, LogisticRegression(max_iter=200))
+    pipe.fit(X, y)
+    path = tmp_path / "model.joblib"
+    joblib.dump(pipe, path)
+    return path, X
+
+
+def test_predict_returns_score_and_label(trained_model_path):
+    path, X = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        assert client.get("/health").json()["model_loaded"] is True
+        row = _json_safe(X.iloc[0].to_dict())
+        resp = client.post("/predict", json={"applicant": row})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert 0.0 <= body["default_probability"] <= 1.0
+        assert body["risk_label"] in {"LOW", "MEDIUM", "HIGH"}
+        assert "explanation" in body
+
+
+def test_predict_tolerates_missing_history_columns(trained_model_path):
+    path, X = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        # Send only a handful of columns; the rest are reindexed to NaN + imputed.
+        partial = _json_safe(X.iloc[0].to_dict())
+        partial = dict(list(partial.items())[:5])
+        resp = client.post("/predict", json={"applicant": partial})
+        assert resp.status_code == 200
+
+
+def test_health_ok_when_model_missing(tmp_path):
+    appmod.service.model_path = tmp_path / "does_not_exist.joblib"
+    with TestClient(appmod.app) as client:
+        health = client.get("/health").json()
+        assert health["status"] == "ok"
+        assert health["model_loaded"] is False
+        # Predict should refuse cleanly, not crash.
+        assert client.post("/predict", json={"applicant": {}}).status_code == 503

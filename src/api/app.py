@@ -1,0 +1,80 @@
+"""CreditGuard FastAPI service.
+
+Endpoints:
+- GET  /health   model status, version, feature count, active threshold
+- POST /predict  score one applicant -> default probability + risk label + SHAP
+
+The model is loaded once at startup. If the artifact is missing (model not yet
+trained) the app still starts and /health reports ``model_loaded: false`` — so
+container health checks and CI can run without a model present.
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+
+from src.config import DECISION_THRESHOLD, RISK_BAND_HIGH, RISK_BAND_LOW
+from src.api.model_service import ModelService
+from src.api.schemas import (
+    Explanation,
+    HealthResponse,
+    PredictRequest,
+    PredictResponse,
+)
+
+service = ModelService()
+
+
+def risk_label(prob: float) -> str:
+    if prob >= RISK_BAND_HIGH:
+        return "HIGH"
+    if prob >= RISK_BAND_LOW:
+        return "MEDIUM"
+    return "LOW"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        service.load()
+    except Exception as exc:  # noqa: BLE001 - startup must not crash on missing model
+        print(f"[startup] model not loaded: {exc}")
+    yield
+
+
+app = FastAPI(
+    title="CreditGuard-MLOps",
+    description="Explainable loan-default risk scoring.",
+    version="0.2.0",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        model_loaded=service.is_loaded,
+        model_source=str(service.model_path) if service.is_loaded else None,
+        n_features_in=service.n_features_in,
+        threshold=DECISION_THRESHOLD,
+    )
+
+
+@app.post("/predict", response_model=PredictResponse)
+def predict(req: PredictRequest) -> PredictResponse:
+    if not service.is_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded. Train first.")
+    try:
+        prob = service.predict_proba(req.applicant)
+        explanation = service.explain(req.applicant)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Scoring failed: {exc}") from exc
+
+    return PredictResponse(
+        default_probability=round(prob, 4),
+        risk_label=risk_label(prob),
+        threshold=DECISION_THRESHOLD,
+        explanation=Explanation(**explanation),
+    )

@@ -39,3 +39,11 @@ ID_COLUMN = "SK_ID_CURR"
 MLFLOW_TRACKING_URI = f"sqlite:///{(PROJECT_ROOT / 'mlflow.db').as_posix()}"
 MLFLOW_EXPERIMENT = "creditguard-default-risk"
 REGISTERED_MODEL_NAME = "creditguard-default-model"
+
+# --- Serving: risk banding --------------------------------------------------
+# Default-rate baseline is ~8%. Probabilities below LOW are low risk, above HIGH
+# are high risk, in-between is medium. Tune these once a business threshold is
+# chosen (Phase 3 threshold-selection step).
+DECISION_THRESHOLD = 0.50  # binary accept/decline cut (revisit via F1/cost curve)
+RISK_BAND_LOW = 0.08
+RISK_BAND_HIGH = 0.20
