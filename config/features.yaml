@@ -1,0 +1,56 @@
+# Config-driven multi-table feature aggregation for CreditGuard-MLOps.
+#
+# Each auxiliary Home Credit table is grouped by the applicant key (SK_ID_CURR)
+# and collapsed to ONE row per applicant, then left-joined onto the application
+# table. Adding a new table or feature is a YAML edit — no code change.
+#
+# Per-table spec:
+#   file        raw CSV under data/raw/
+#   prefix      column-name prefix so features stay traceable to their source
+#   key         join/group key (always SK_ID_CURR for application-level features)
+#   row_count   emit <PREFIX>_COUNT = number of source rows per applicant
+#   numeric     {column: [agg funcs]}  -> <PREFIX>_<COL>_<FUNC>
+#   nunique     [columns]              -> <PREFIX>_<COL>_NUNIQUE (distinct count)
+#   onehot      [columns]              -> one-hot then sum: <PREFIX>_<COL>_<CAT>_SUM
+#
+# All emitted features are numeric, so they flow through the existing numeric
+# branch of the preprocessor (median impute + scale). Applicants with no history
+# in a table get NaN, imputed downstream — no special-casing needed.
+
+tables:
+  bureau:
+    file: bureau.csv
+    prefix: BUREAU
+    key: SK_ID_CURR
+    row_count: true
+    numeric:
+      DAYS_CREDIT: [mean, min, max]
+      CREDIT_DAY_OVERDUE: [mean, max]
+      DAYS_CREDIT_ENDDATE: [mean, max]
+      AMT_CREDIT_MAX_OVERDUE: [mean, max]
+      CNT_CREDIT_PROLONG: [sum]
+      AMT_CREDIT_SUM: [mean, sum, max]
+      AMT_CREDIT_SUM_DEBT: [mean, sum]
+      AMT_CREDIT_SUM_LIMIT: [mean, sum]
+      AMT_CREDIT_SUM_OVERDUE: [mean, sum]
+      DAYS_CREDIT_UPDATE: [mean]
+      AMT_ANNUITY: [mean, max]
+    nunique: [CREDIT_TYPE]
+    onehot: [CREDIT_ACTIVE]
+
+  previous_application:
+    file: previous_application.csv
+    prefix: PREV
+    key: SK_ID_CURR
+    row_count: true
+    numeric:
+      AMT_ANNUITY: [mean, max]
+      AMT_APPLICATION: [mean, max]
+      AMT_CREDIT: [mean, max]
+      AMT_DOWN_PAYMENT: [mean, max]
+      AMT_GOODS_PRICE: [mean, max]
+      RATE_DOWN_PAYMENT: [mean, max]
+      DAYS_DECISION: [mean, min, max]
+      CNT_PAYMENT: [mean, sum]
+    nunique: [NAME_YIELD_GROUP, NAME_CONTRACT_TYPE]
+    onehot: [NAME_CONTRACT_STATUS]

@@ -43,6 +43,7 @@ from src.config import (
 )
 from src.data.load import load_application_train
 from src.data.validate import validate_application
+from src.features.aggregate import load_enriched_application
 from src.features.pipeline import build_training_pipeline, split_feature_columns
 from src.models.metrics import compute_metrics
 
@@ -179,6 +180,8 @@ def main() -> None:
     ap.add_argument("--no-tune", action="store_true", help="Skip Optuna tuning.")
     ap.add_argument("--no-register", action="store_true",
                     help="Skip MLflow Model Registry registration.")
+    ap.add_argument("--enriched", action="store_true",
+                    help="Use the multi-table aggregated feature set (config/features.yaml).")
     args = ap.parse_args()
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -188,8 +191,12 @@ def main() -> None:
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
     mlflow.set_experiment(MLFLOW_EXPERIMENT)
 
-    print("Loading raw application_train...")
-    df = load_application_train()
+    if args.enriched:
+        print("Loading enriched application (multi-table aggregation)...")
+        df = load_enriched_application("train")
+    else:
+        print("Loading raw application_train...")
+        df = load_application_train()
     validate_application(df, expect_target=True)
     if args.sample:
         df = df.sample(n=min(args.sample, len(df)), random_state=RANDOM_STATE)

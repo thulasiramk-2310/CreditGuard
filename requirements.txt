@@ -7,6 +7,7 @@ lightgbm>=4.3
 imbalanced-learn>=0.12
 optuna>=3.6
 category_encoders>=2.6
+pyyaml>=6.0            # config-driven feature engine (config/features.yaml)
 
 # --- MLOps ---
 mlflow>=2.12
