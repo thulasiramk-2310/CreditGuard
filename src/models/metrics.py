@@ -1,0 +1,36 @@
+"""Classification metrics for CreditGuard-MLOps.
+
+AUC is the primary model-selection metric (threshold-independent and robust to
+the ~8% class imbalance). Precision / recall / F1 are reported at a decision
+threshold for operational interpretability.
+"""
+from __future__ import annotations
+
+import numpy as np
+from sklearn.metrics import (
+    average_precision_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+
+
+def compute_metrics(
+    y_true, y_proba, *, threshold: float = 0.5
+) -> dict[str, float]:
+    """Return AUC, average precision, and precision/recall/F1 at ``threshold``.
+
+    ``y_proba`` is the predicted probability of the positive (default) class.
+    """
+    y_true = np.asarray(y_true)
+    y_proba = np.asarray(y_proba)
+    y_pred = (y_proba >= threshold).astype(int)
+
+    return {
+        "auc": float(roc_auc_score(y_true, y_proba)),
+        "average_precision": float(average_precision_score(y_true, y_proba)),
+        "precision": float(precision_score(y_true, y_pred, zero_division=0)),
+        "recall": float(recall_score(y_true, y_pred, zero_division=0)),
+        "f1": float(f1_score(y_true, y_pred, zero_division=0)),
+    }

@@ -28,6 +28,9 @@ PROCESSED_TEST = PROCESSED_DIR / "test.csv"
 # Serialized feature pipeline — the single source of truth reused at inference.
 FEATURE_PIPELINE_PATH = MODELS_DIR / "feature_pipeline.joblib"
 
+# End-to-end fitted pipeline (preprocess + model) saved after training.
+MODEL_PIPELINE_PATH = MODELS_DIR / "model_pipeline.joblib"
+
 # --- Schema ----------------------------------------------------------------
 TARGET = "TARGET"
 ID_COLUMN = "SK_ID_CURR"
@@ -35,3 +38,4 @@ ID_COLUMN = "SK_ID_CURR"
 # MLflow
 MLFLOW_TRACKING_URI = f"sqlite:///{(PROJECT_ROOT / 'mlflow.db').as_posix()}"
 MLFLOW_EXPERIMENT = "creditguard-default-risk"
+REGISTERED_MODEL_NAME = "creditguard-default-model"
