@@ -39,6 +39,10 @@ reports/
 kaggle.json
 *.key
 
+# --- Local project instructions (kept out of the repo) ---
+CLAUDE.md
+train_full.log
+
 # --- OS ---
 .DS_Store
 Thumbs.db
