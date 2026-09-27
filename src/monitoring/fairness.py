@@ -89,19 +89,25 @@ def main() -> None:
              .filter(pl.col("WEEK_NUM").is_between(*args.weeks)).collect())
     if feats.height > args.sample:
         feats = feats.sample(n=args.sample, seed=3)
-    sex = (pl.scan_parquet(PROJECT_ROOT / load_config()["source_dir"] / "train_person_1.parquet")
-           .filter(pl.col("num_group1") == 0).select("case_id", "sex_738L").collect())
-    feats = feats.join(sex, on="case_id", how="left")
+    # The applicant's own row (num_group1 == 0) in person_1: recorded sex and
+    # birth date, used for evaluation only — never as model features.
+    applicant = (pl.scan_parquet(PROJECT_ROOT / load_config()["source_dir"] / "train_person_1.parquet")
+                 .filter(pl.col("num_group1") == 0)
+                 .select("case_id", "sex_738L", pl.col("birth_259D").str.to_date(strict=False).alias("_birth"))
+                 .collect())
+    feats = feats.join(applicant, on="case_id", how="left").with_columns(
+        (pl.col("_birth") - pl.col("date_decision")).dt.total_days().alias("_days_from_birth"))
 
-    X = feats.drop(BASE_COLS + ["sex_738L"]).with_columns(pl.col(pl.Boolean).cast(pl.Float32)).to_pandas()
+    X = (feats.drop(BASE_COLS + ["sex_738L", "_birth", "_days_from_birth"])
+         .with_columns(pl.col(pl.Boolean).cast(pl.Float32)).to_pandas())
     y = feats["target"].to_numpy()
     proba = pipe.predict_proba(X)[:, 1]
 
     result = {
         "model": str(model_path), "weeks": args.weeks, "n": len(y), "threshold": threshold,
         "by_sex": audit(feats["sex_738L"].to_pandas(), y, proba, threshold),
-        "by_age_band": audit(age_band(X["birth_259D"]).astype(str), y, proba, threshold)
-        if "birth_259D" in X else None,
+        "by_age_band": audit(age_band(feats["_days_from_birth"].to_pandas()).astype(str),
+                             y, proba, threshold),
     }
     REPORTS_DIR.mkdir(exist_ok=True)
     out = REPORTS_DIR / "fairness_audit.json"
