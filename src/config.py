@@ -5,6 +5,7 @@ same files, and tests can monkeypatch a single module.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 # --- Paths -----------------------------------------------------------------
@@ -29,7 +30,8 @@ PROCESSED_TEST = PROCESSED_DIR / "test.csv"
 FEATURE_PIPELINE_PATH = MODELS_DIR / "feature_pipeline.joblib"
 
 # End-to-end fitted pipeline (preprocess + model) saved after training.
-MODEL_PIPELINE_PATH = MODELS_DIR / "model_pipeline.joblib"
+# MODEL_PATH overrides the location at serve time (e.g. a mounted volume in Docker).
+MODEL_PIPELINE_PATH = Path(os.getenv("MODEL_PATH", MODELS_DIR / "model_pipeline.joblib"))
 
 # --- Schema ----------------------------------------------------------------
 TARGET = "TARGET"

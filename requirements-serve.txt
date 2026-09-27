@@ -1,0 +1,23 @@
+# Runtime-only dependencies for the FastAPI scoring image.
+# Versions are pinned to the training environment: the joblib pipeline is a
+# pickle, so scikit-learn / imblearn / category_encoders / lightgbm must match
+# the versions it was fit with or unpickling can fail or silently change output.
+#
+# The current registered model is LightGBM. If a retrain promotes XGBoost,
+# add xgboost here at the training version.
+
+# --- Model pipeline ---
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.17.1
+scikit-learn==1.9.0
+imbalanced-learn==0.14.2
+category_encoders==2.9.0
+lightgbm==4.7.0
+joblib==1.5.3
+shap==0.51.0
+
+# --- Serving ---
+fastapi==0.139.2
+uvicorn==0.51.0
+pydantic==2.13.4

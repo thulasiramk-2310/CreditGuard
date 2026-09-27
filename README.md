@@ -128,3 +128,43 @@ dvc push
   never on validation/test — no leakage.
 - Schema validation (`src/data/validate.py`) **fails loudly** on drift.
 - No NaNs survive preprocessing; unseen categories fall back to the target prior.
+
+---
+
+## Phase 2 — Model Training
+
+```bash
+python -m src.models.train                  # all models, tune the winner, register it
+python -m src.models.train --sample 20000   # fast smoke run
+```
+Cross-validates LogReg / RF / XGBoost / LightGBM on the enriched application
+table (bureau + previous_application aggregates, `config/features.yaml`), tunes
+the best with Optuna, logs every run to MLflow, registers the winner as
+`creditguard-default-model`, and saves `models/model_pipeline.joblib`.
+
+Current model: LightGBM, holdout AUC 0.772.
+
+---
+
+## Phase 3 — Serving
+
+### Local
+```bash
+uvicorn src.api.app:app --reload
+```
+- `GET /health` — model status, feature count, threshold
+- `POST /predict` — `{"applicant": {column: value, ...}}` → default probability,
+  LOW/MEDIUM/HIGH risk label, top SHAP risk/protective factors.
+  Missing columns are imputed, so partial records are accepted.
+
+Interactive docs: <http://localhost:8000/docs>
+
+### Docker
+The image bakes in `models/model_pipeline.joblib`, so train first.
+```bash
+docker build -t creditguard-api .
+docker run -p 8000:8000 creditguard-api
+```
+`requirements-serve.txt` pins runtime libraries to the training versions — the
+model is a pickle, so they must match. The container honours `PORT` (Railway)
+and `MODEL_PATH` (serve a mounted artifact without rebuilding).

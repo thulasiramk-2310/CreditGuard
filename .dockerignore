@@ -1,0 +1,22 @@
+# Only src/ and the trained model are needed in the image.
+.git
+.github
+.dvc
+.venv
+.pytest_cache
+.code-review-graph
+.claude
+**/__pycache__
+*.py[cod]
+
+data/
+mlruns/
+mlflow.db
+notebooks/
+tests/
+*.log
+*.md
+
+# Keep only the serving artifact from models/
+models/*
+!models/model_pipeline.joblib

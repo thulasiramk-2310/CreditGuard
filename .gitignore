@@ -41,7 +41,7 @@ kaggle.json
 
 # --- Local project instructions (kept out of the repo) ---
 CLAUDE.md
-train_full.log
+*.log
 
 # --- OS ---
 .DS_Store
