@@ -100,3 +100,20 @@ def test_unseen_category_does_not_produce_nan(train_df):
     novel["ORGANIZATION_TYPE"] = "Type __brand_new__"
     out = pre.transform(novel)
     assert not np.isnan(np.asarray(out, float)).any()
+
+
+def test_passthrough_keeps_nan_and_float32(train_df):
+    """Tree-model preprocessor: numerics untouched (NaN kept), output float32."""
+    numeric, categorical = split_feature_columns(train_df)
+    pre = build_preprocessor(numeric, categorical, numeric="passthrough")
+    X = train_df.drop(columns=[TARGET])
+    out = pre.fit_transform(X, train_df[TARGET])
+    assert out.dtype == np.float32
+    col = get_feature_names(pre).index("EXT_SOURCE_1")
+    assert np.isnan(out[:, col]).sum() == X["EXT_SOURCE_1"].isna().sum() > 0
+
+
+def test_training_pipeline_without_smote_has_no_smote_step(train_df):
+    numeric, categorical = split_feature_columns(train_df)
+    pipe = build_training_pipeline(numeric, categorical, LogisticRegression(), smote=False)
+    assert "smote" not in pipe.named_steps

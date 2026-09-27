@@ -1,6 +1,6 @@
 import numpy as np
 
-from src.models.metrics import compute_metrics, select_threshold
+from src.models.metrics import compute_metrics, gini_stability, select_threshold
 
 
 def test_select_threshold_finds_separating_cut():
@@ -22,3 +22,21 @@ def test_select_threshold_beats_default_on_low_scores():
     assert 0.0 < threshold < 0.5
     assert f1 > compute_metrics(y, proba)["f1"]
     assert abs(compute_metrics(y, proba, threshold=threshold)["f1"] - f1) < 1e-9
+
+
+def test_gini_stability_penalizes_decay():
+    """Same average ranking power, but decaying over weeks -> lower score."""
+    rng = np.random.default_rng(1)
+    weeks = np.repeat(np.arange(10), 400)
+    y = (rng.random(len(weeks)) < 0.2).astype(int)
+    noise = rng.normal(0, 1, len(weeks))
+
+    stable = y * 1.0 + noise
+    decaying = y * (2.0 - 0.2 * weeks) + noise  # separation shrinks every week
+
+    s = gini_stability(weeks, y, stable)
+    d = gini_stability(weeks, y, decaying)
+    assert d["gini_slope"] < 0
+    assert d["gini_stability"] < s["gini_stability"]
+    # a non-negative slope is never penalized
+    assert s["gini_stability"] <= s["gini_mean"]

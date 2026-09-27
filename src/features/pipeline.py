@@ -32,13 +32,22 @@ DAYS_EMPLOYED_SENTINEL = 365243
 
 
 def clean_sentinels(df: pd.DataFrame) -> pd.DataFrame:
-    """Replace known Home Credit sentinel values with NaN. Pure & picklable."""
-    df = df.copy()
+    """Replace known Home Credit sentinel values with NaN. Pure & picklable.
+
+    Copies only when there is something to replace — the 2019-2020 feature
+    table is ~3 GB, and an unconditional copy doubles peak memory.
+    """
     if "DAYS_EMPLOYED" in df.columns:
+        df = df.copy()
         df["DAYS_EMPLOYED"] = df["DAYS_EMPLOYED"].replace(
             DAYS_EMPLOYED_SENTINEL, np.nan
         )
     return df
+
+
+def to_float32(X):
+    """Cast a transformer's output to float32 (halves memory vs float64)."""
+    return np.asarray(X, dtype=np.float32)
 
 
 def split_feature_columns(df: pd.DataFrame) -> tuple[list[str], list[str]]:
@@ -58,25 +67,43 @@ def split_feature_columns(df: pd.DataFrame) -> tuple[list[str], list[str]]:
 
 
 def build_preprocessor(
-    numeric_cols: list[str], categorical_cols: list[str]
+    numeric_cols: list[str],
+    categorical_cols: list[str],
+    *,
+    numeric: str = "impute_scale",
 ) -> SkPipeline:
     """Build the fit-once / reuse-at-inference feature transformer.
 
-    Steps: sentinel cleaning → (numeric: median impute + scale) +
-    (categorical: most-frequent impute + target encode). No SMOTE here.
+    Steps: sentinel cleaning → (numeric branch) + (categorical: most-frequent
+    impute + target encode). No SMOTE here.
+
+    ``numeric`` picks the numeric branch:
+    - ``"impute_scale"``: median impute + standard scale (needed by linear models);
+    - ``"passthrough"``: cast to float32 and keep NaN. For tree models that handle
+      missing values natively; avoids two full float64 copies of large data.
     """
-    numeric_branch = SkPipeline(
-        steps=[
-            ("impute", SimpleImputer(strategy="median")),
-            ("scale", StandardScaler()),
-        ]
-    )
+    if numeric == "impute_scale":
+        numeric_branch = SkPipeline(
+            steps=[
+                ("impute", SimpleImputer(strategy="median")),
+                ("scale", StandardScaler()),
+            ]
+        )
+        cat_steps = []
+    elif numeric == "passthrough":
+        numeric_branch = FunctionTransformer(to_float32, feature_names_out="one-to-one")
+        # Match the numeric dtype so the column stack stays float32.
+        cat_steps = [("float32", FunctionTransformer(to_float32, feature_names_out="one-to-one"))]
+    else:
+        raise ValueError(f"Unknown numeric strategy: {numeric!r}")
+
     categorical_branch = SkPipeline(
         steps=[
             ("impute", SimpleImputer(strategy="most_frequent")),
             # TargetEncoder needs y at fit time; handles unseen categories at
             # inference by falling back to the prior — so output is never NaN.
             ("encode", TargetEncoder(handle_unknown="value", handle_missing="value")),
+            *cat_steps,
         ]
     )
 
@@ -102,22 +129,27 @@ def build_training_pipeline(
     categorical_cols: list[str],
     estimator,
     *,
+    smote: bool = True,
+    numeric: str = "impute_scale",
     smote_random_state: int = 42,
 ) -> ImbPipeline:
     """Preprocessor → SMOTE → estimator, for use inside cross-validation.
 
     Because this is an imbalanced-learn ``Pipeline``, SMOTE runs only on the
     training portion during ``fit`` and is bypassed when scoring validation
-    folds — the leakage-safe way to resample.
+    folds — the leakage-safe way to resample. ``smote=False`` drops the step:
+    on the ~1.5M-row 2019-2020 data SMOTE's nearest-neighbour search does not
+    fit in memory, and gradient boosting ranks well without resampling.
 
     imbalanced-learn forbids a nested ``Pipeline`` as an intermediate step, so
     we flatten the preprocessor's steps in rather than nesting it. The transform
     logic is byte-for-byte identical to :func:`build_preprocessor` (the object
     serialized for inference) — same steps, same order.
     """
-    preprocessor = build_preprocessor(numeric_cols, categorical_cols)
+    preprocessor = build_preprocessor(numeric_cols, categorical_cols, numeric=numeric)
     steps = list(preprocessor.steps)
-    steps.append(("smote", SMOTE(random_state=smote_random_state)))
+    if smote:
+        steps.append(("smote", SMOTE(random_state=smote_random_state)))
     steps.append(("model", estimator))
     return ImbPipeline(steps=steps)
 

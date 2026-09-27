@@ -179,3 +179,48 @@ docker run -p 8000:8000 creditguard-api
 `requirements-serve.txt` pins runtime libraries to the training versions — the
 model is a pickle, so they must match. The container honours `PORT` (Railway)
 and `MODEL_PATH` (serve a mounted artifact without rebuilding).
+
+---
+
+## Production data — Home Credit 2019–2020
+
+The production model trains on Home Credit's **Credit Risk Model Stability**
+data (Kaggle, 2024): 1,526,659 loan decisions from 2019-01-01 to 2020-10-05,
+3.1% default rate, 15 tables / 32 parquet shards.
+
+> **License:** the competition rules say *"Competition Use Only"* and forbid
+> sharing the data with anyone who has not accepted them. Keep it on this
+> machine: local DVC remote only, never a cloud remote, never in an image or
+> repository.
+
+### Get the data
+Accept the rules on the competition page, then download the training parquet
+files (≈1.3 GB) into `data/raw/crms/`:
+```bash
+kaggle competitions download -c home-credit-credit-risk-model-stability \
+    -f parquet_files/train/<file>.parquet -p data/raw/crms
+```
+
+### Build features
+```bash
+python -m src.features.crms_build
+```
+Driven by `config/crms_features.yaml`. Collapses all tables to one row per
+application (≈480 features) in about a minute using polars:
+- dates → days relative to the decision date;
+- history tables → per-application max/mean, min/max dates, distinct counts;
+- protected attributes excluded (`gender_992L`, `sex_738L`, `language1_981M`)
+  per the RBI Fair Practices Code; near-empty and constant columns dropped.
+
+### Train
+```bash
+python -m src.models.train_crms
+```
+- **Out-of-time validation:** the last 13 weeks (Jul–Oct 2020) are held out
+  from selection, tuning and threshold choice.
+- Reports AUC and Home Credit's **gini stability** score (ranking power week by
+  week, penalizing decay).
+- No SMOTE on this data (does not fit in memory at 1.2M rows); tree models keep
+  missing values as NaN.
+- Refits on all weeks, registers in MLflow, writes `models/model_pipeline.joblib`
+  and `models/model_meta.json`.

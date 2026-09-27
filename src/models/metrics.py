@@ -7,6 +7,7 @@ threshold for operational interpretability.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import (
     average_precision_score,
     f1_score,
@@ -34,6 +35,33 @@ def compute_metrics(
         "precision": float(precision_score(y_true, y_pred, zero_division=0)),
         "recall": float(recall_score(y_true, y_pred, zero_division=0)),
         "f1": float(f1_score(y_true, y_pred, zero_division=0)),
+    }
+
+
+def gini_stability(week, y_true, y_proba) -> dict[str, float]:
+    """Home Credit's stability score: rewards ranking power that holds over time.
+
+    Gini (2*AUC - 1) is computed per week, then
+    ``mean(gini) + 88 * min(0, slope) - 0.5 * std(residuals)``, where slope and
+    residuals come from a linear fit of gini against week. A model that decays
+    week by week or swings between weeks scores lower than its average gini.
+    Weeks with only one class are skipped (AUC undefined).
+    """
+    frame = pd.DataFrame({"week": week, "y": y_true, "p": y_proba})
+    weeks, ginis = [], []
+    for w, g in frame.groupby("week"):
+        if g["y"].nunique() == 2:
+            weeks.append(w)
+            ginis.append(2 * roc_auc_score(g["y"], g["p"]) - 1)
+    weeks, ginis = np.asarray(weeks, float), np.asarray(ginis)
+    slope, intercept = np.polyfit(weeks, ginis, 1)
+    residuals = ginis - (slope * weeks + intercept)
+    score = ginis.mean() + 88.0 * min(0.0, slope) - 0.5 * residuals.std()
+    return {
+        "gini_stability": float(score),
+        "gini_mean": float(ginis.mean()),
+        "gini_slope": float(slope),
+        "gini_resid_std": float(residuals.std()),
     }
 
 

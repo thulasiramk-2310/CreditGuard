@@ -108,7 +108,9 @@ def available_models() -> list[str]:
     return models
 
 
-def cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params=None):
+def cv_oof_proba(
+    model_type, X, y, numeric_cols, categorical_cols, folds, params=None, pipe_kw=None
+):
     """Out-of-fold positive-class probabilities via leakage-safe pipeline CV.
 
     ``cross_val_predict`` fits the whole pipeline (incl. SMOTE + TargetEncoder)
@@ -116,7 +118,7 @@ def cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params
     at predict time, so validation folds are never resampled.
     """
     estimator = make_estimator(model_type, params)
-    pipe = build_training_pipeline(numeric_cols, categorical_cols, estimator)
+    pipe = build_training_pipeline(numeric_cols, categorical_cols, estimator, **(pipe_kw or {}))
     skf = StratifiedKFold(n_splits=folds, shuffle=True, random_state=RANDOM_STATE)
     # n_jobs=1 at the CV level: the estimators already use n_jobs=-1 internally,
     # and nested parallelism is unstable on Windows.
@@ -124,14 +126,17 @@ def cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params
     return oof[:, 1]
 
 
-def cv_oof_metrics(model_type, X, y, numeric_cols, categorical_cols, folds, params=None):
+def cv_oof_metrics(
+    model_type, X, y, numeric_cols, categorical_cols, folds, params=None, pipe_kw=None
+):
     """Out-of-fold AUC/precision/recall/F1 via leakage-safe pipeline CV."""
-    oof = cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params)
+    oof = cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params, pipe_kw)
     return compute_metrics(y, oof)
 
 
 def calibrate_threshold(
-    model_type, params, X_tr, y_tr, X_hold, y_hold, numeric_cols, categorical_cols, folds
+    model_type, params, X_tr, y_tr, X_hold, y_hold, numeric_cols, categorical_cols, folds,
+    pipe_kw=None,
 ) -> dict:
     """Pick the F1-optimal decision threshold and measure it honestly.
 
@@ -139,11 +144,13 @@ def calibrate_threshold(
     the holdout is scored once, at that threshold, by a pipeline fit on X_tr.
     Returns the threshold, its OOF F1, and holdout metrics at 0.5 and at it.
     """
-    oof = cv_oof_proba(model_type, X_tr, y_tr, numeric_cols, categorical_cols, folds, params)
+    oof = cv_oof_proba(
+        model_type, X_tr, y_tr, numeric_cols, categorical_cols, folds, params, pipe_kw
+    )
     threshold, oof_f1 = select_threshold(y_tr, oof)
 
     pipe = build_training_pipeline(
-        numeric_cols, categorical_cols, make_estimator(model_type, params)
+        numeric_cols, categorical_cols, make_estimator(model_type, params), **(pipe_kw or {})
     )
     pipe.fit(X_tr, y_tr)
     hold_proba = pipe.predict_proba(X_hold)[:, 1]
@@ -153,10 +160,11 @@ def calibrate_threshold(
         "holdout_default": compute_metrics(y_hold, hold_proba),
         "holdout_tuned": compute_metrics(y_hold, hold_proba, threshold=threshold),
         "hold_proba": hold_proba,
+        "pipe": pipe,  # fit on X_tr only; reusable for out-of-time evaluation
     }
 
 
-def write_model_meta(path, *, model_type, params, calibration, enriched) -> None:
+def write_model_meta(path, *, model_type, params, calibration, enriched, extra=None) -> None:
     """Save serving metadata next to the model pipeline (read by the API)."""
     meta = {
         "model_type": model_type,
@@ -167,6 +175,7 @@ def write_model_meta(path, *, model_type, params, calibration, enriched) -> None
         "oof_f1": calibration["oof_f1"],
         "holdout_metrics": calibration["holdout_tuned"],
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        **(extra or {}),
     }
     path.write_text(json.dumps(meta, indent=2))
 
@@ -212,13 +221,13 @@ def suggest_params(trial, model_type):
     raise ValueError(model_type)
 
 
-def tune(model_type, X, y, numeric_cols, categorical_cols, folds, n_trials):
+def tune(model_type, X, y, numeric_cols, categorical_cols, folds, n_trials, pipe_kw=None):
     """Optuna tuning maximizing CV AUC. Returns (best_params, best_auc)."""
 
     def objective(trial):
         params = suggest_params(trial, model_type)
         return cv_oof_metrics(
-            model_type, X, y, numeric_cols, categorical_cols, folds, params
+            model_type, X, y, numeric_cols, categorical_cols, folds, params, pipe_kw
         )["auc"]
 
     study = optuna.create_study(
