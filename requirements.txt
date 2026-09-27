@@ -8,6 +8,7 @@ imbalanced-learn>=0.12
 optuna>=3.6
 category_encoders>=2.6
 pyyaml>=6.0            # config-driven feature engine (config/features.yaml)
+polars>=1.0            # 2019-2020 feature build (src/features/crms_build.py)
 
 # --- MLOps ---
 mlflow>=2.12

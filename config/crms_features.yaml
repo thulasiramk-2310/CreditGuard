@@ -1,0 +1,40 @@
+# Feature spec for the Home Credit "Credit Risk Model Stability" data
+# (decisions 2019-01-01 .. 2020-10-05, data/raw/crms/). Built by
+# src/features/crms_build.py into data/processed/crms_features.parquet.
+#
+# Column-name suffixes carry the type (per the competition data dictionary):
+#   P days past due   A amount   D date   M masked category   L / T other
+# Dates become "days relative to date_decision" (negative = before decision),
+# so no absolute calendar time leaks into the model.
+#
+# Depth 0 tables have one row per case_id and are joined as-is.
+# Depth 1/2 tables are collapsed to one row per case_id:
+#   numeric columns -> <col>_<agg> for each agg in `numeric_aggs`
+#   date columns    -> <col>_<agg> for each agg in `date_aggs`
+#   string columns  -> <col>_nunique
+#   every table     -> <table>_count (number of source rows)
+
+source_dir: data/raw/crms
+output: data/processed/crms_features.parquet
+
+tables:
+  depth0: [static_0, static_cb_0]
+  depth1: [applprev_1, credit_bureau_a_1, credit_bureau_b_1, debitcard_1,
+           deposit_1, other_1, person_1, tax_registry_a_1, tax_registry_b_1,
+           tax_registry_c_1]
+  depth2: [applprev_2, credit_bureau_a_2, credit_bureau_b_2, person_2]
+
+numeric_aggs: [max, mean]
+date_aggs: [min, max]
+
+# Protected attributes — never used as features. RBI Fair Practices Code
+# forbids discrimination on sex, caste or religion; language is a proxy for
+# region/caste/religion. Age (from birth dates) is kept: RBI requires lenders
+# to assess it.
+exclude_columns:
+  - gender_992L
+  - sex_738L
+  - language1_981M
+
+# Drop a feature when more than this share of applicants has no value.
+max_null_fraction: 0.95
