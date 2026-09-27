@@ -292,3 +292,31 @@ GRAFANA_ADMIN_PASSWORD=<choose one> docker compose up -d --build
 
 A test keeps the dashboard and alert rules in sync with the metrics the API
 actually exports.
+
+---
+
+## Phase 6 — Automated retraining
+
+```bash
+python -m src.pipelines.retrain --eval-weeks 79 91 --reference-weeks 40 65
+```
+One pass of the retraining loop:
+1. **Drift check** (Phase 5) between the champion's reference window and the
+   newest labelled window. No drift → stop (override with `--force`).
+2. **Challenger** retrained on all labelled weeks before the evaluation window,
+   with the champion's tuned hyperparameters; threshold from out-of-fold
+   predictions. `--train-sample` caps rows for laptop memory.
+3. **Head-to-head** on the same unseen, most recent window.
+4. **Promote** only if AUC improves by ≥ `--min-gain` (0.002), gini stability
+   does not drop by more than `--stability-tol` (0.01), and AUC ≥ 0.70.
+   Promotion archives the old model to `models/archive/`, installs the new one,
+   and registers it in MLflow with alias **`champion`**.
+
+Each run writes `reports/retrain_<time>.json` (drift, both models' metrics,
+decision + reason) and an MLflow run named `retrain-promoted` / `retrain-rejected`.
+`--dry-run` evaluates without promoting.
+
+Scheduling: the training data may not leave this machine (competition
+license), so the loop runs locally — e.g. Windows Task Scheduler / cron
+weekly — and a promotion is shipped with `scripts/publish_model.py` +
+redeploy (Phase 4).
