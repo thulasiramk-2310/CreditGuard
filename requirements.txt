@@ -17,6 +17,7 @@ dvc>=3.50
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
+shap>=0.45             # per-prediction explanations in /predict
 
 # --- Monitoring ---
 evidently>=0.4.25

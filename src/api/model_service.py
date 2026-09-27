@@ -11,6 +11,7 @@ explanation carries a note instead of factors.
 """
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import joblib
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import MODEL_PIPELINE_PATH
+from src.features.pipeline import get_feature_names
 
 try:  # optional dependency (Layer 2)
     import shap
@@ -52,9 +54,7 @@ class ModelService:
             try:
                 model = self.pipeline.named_steps["model"]
                 self._explainer = shap.TreeExplainer(model)
-                self._feature_names = list(
-                    self.pipeline.named_steps["columns"].get_feature_names_out()
-                )
+                self._feature_names = get_feature_names(self.pipeline)
             except Exception:
                 self._explainer = None
 
@@ -95,13 +95,17 @@ class ModelService:
 
         X = self._to_frame(applicant)
         Xt = self._transform(X)
-        values = self._explainer.shap_values(Xt)
+        with warnings.catch_warnings():
+            # shap warns on every LightGBM call that binary output is now a
+            # list — handled just below, so keep it out of the request logs.
+            warnings.simplefilter("ignore", UserWarning)
+            values = self._explainer.shap_values(Xt)
         # Binary tree models may return a list [neg, pos]; take the positive class.
         if isinstance(values, list):
             values = values[1]
         contrib = np.asarray(values)[0]
 
-        raw = self._transform(X)[0]  # transformed values, aligned to feature_names
+        raw = Xt[0]  # transformed values, aligned to feature_names
         order = np.argsort(np.abs(contrib))[::-1][:top_k]
         risk, protective = [], []
         for i in order:

@@ -122,6 +122,19 @@ def build_training_pipeline(
     return ImbPipeline(steps=steps)
 
 
-def get_feature_names(preprocessor: SkPipeline) -> list[str]:
-    """Column names produced by a fitted preprocessor, in output order."""
-    return list(preprocessor.named_steps["columns"].get_feature_names_out())
+def get_feature_names(preprocessor) -> list[str]:
+    """Column names produced by a fitted preprocessor, in output order.
+
+    Works on the preprocessor or the full training pipeline (both expose a
+    ``columns`` step). ``get_feature_names_out()`` is not used directly: the
+    categorical branch's imputer emits a bare ndarray, so the TargetEncoder only
+    ever sees positional columns and reports them as ``0..n``. Every branch is
+    one-to-one, so each transformer's input column list is also its output list.
+    """
+    ct = preprocessor.named_steps["columns"]
+    names: list[str] = []
+    for _, transformer, cols in ct.transformers_:
+        if transformer == "drop":
+            continue
+        names.extend(cols)
+    return names

@@ -52,6 +52,29 @@ def test_predict_tolerates_missing_history_columns(trained_model_path):
         assert resp.status_code == 200
 
 
+def test_predict_shap_explanation_names_real_features(tmp_path, train_df):
+    """Tree model -> SHAP path runs; every factor names a real input column."""
+    pytest.importorskip("shap")
+    from lightgbm import LGBMClassifier
+
+    num, cat = split_feature_columns(train_df)
+    X = train_df.drop(columns=["TARGET"])
+    pipe = build_training_pipeline(num, cat, LGBMClassifier(n_estimators=20, verbose=-1))
+    pipe.fit(X, train_df["TARGET"])
+    path = tmp_path / "tree.joblib"
+    joblib.dump(pipe, path)
+
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        resp = client.post("/predict", json={"applicant": _json_safe(X.iloc[0].to_dict())})
+        assert resp.status_code == 200
+        expl = resp.json()["explanation"]
+        assert expl["note"] is None
+        factors = expl["top_risk_factors"] + expl["top_protective_factors"]
+        assert factors
+        assert {f["feature"] for f in factors} <= set(num + cat)
+
+
 def test_health_ok_when_model_missing(tmp_path):
     appmod.service.model_path = tmp_path / "does_not_exist.joblib"
     with TestClient(appmod.app) as client:

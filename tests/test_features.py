@@ -11,6 +11,7 @@ from src.features.pipeline import (
     build_preprocessor,
     build_training_pipeline,
     clean_sentinels,
+    get_feature_names,
     split_feature_columns,
 )
 
@@ -76,6 +77,17 @@ def test_no_target_leakage_into_features(train_df):
     pre.fit(train_df.drop(columns=[TARGET]), train_df[TARGET])
     out_names = list(pre.named_steps["columns"].get_feature_names_out())
     assert TARGET not in out_names
+
+
+def test_feature_names_are_real_column_names(train_df):
+    """Names must align 1:1 with transform output — categoricals included
+    (get_feature_names_out() reports them as positional ints)."""
+    numeric, categorical = split_feature_columns(train_df)
+    pre = build_preprocessor(numeric, categorical)
+    out = pre.fit_transform(train_df.drop(columns=[TARGET]), train_df[TARGET])
+    names = get_feature_names(pre)
+    assert names == numeric + categorical
+    assert len(names) == out.shape[1]
 
 
 def test_unseen_category_does_not_produce_nan(train_df):
