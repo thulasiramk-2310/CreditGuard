@@ -32,25 +32,29 @@ DAYS_EMPLOYED_SENTINEL = 365243
 
 
 def clean_sentinels(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize missing values and known sentinels to NaN. Pure & picklable.
+    """Replace known Home Credit sentinel values with NaN. Pure & picklable.
 
-    - Home Credit's DAYS_EMPLOYED sentinel becomes NaN.
-    - ``None`` in text columns becomes NaN. Missing text arrives as ``None``
-      from polars and from JSON, but as NaN from CSV; the imputer only treats
-      NaN as missing. Normalizing here, inside the pipeline, makes training and
-      serving take the same path whatever the source.
-
-    Uses a shallow copy and replaces only the touched columns — the 2019-2020
-    feature table is ~3 GB, and a deep copy would double peak memory.
+    Copies only when there is something to replace — the 2019-2020 feature
+    table is ~3 GB, and an unconditional copy doubles peak memory.
     """
-    df = df.copy(deep=False)
     if "DAYS_EMPLOYED" in df.columns:
+        df = df.copy()
         df["DAYS_EMPLOYED"] = df["DAYS_EMPLOYED"].replace(
             DAYS_EMPLOYED_SENTINEL, np.nan
         )
-    for col in df.columns[df.dtypes == object]:
-        df[col] = df[col].where(df[col].notna(), np.nan)
     return df
+
+
+def none_to_nan(X):
+    """Normalize missing text to NaN (categorical columns only).
+
+    Missing text arrives as ``None`` from polars and JSON but as NaN from CSV;
+    the imputer only treats NaN as missing. Doing this inside the pipeline makes
+    training and serving take the same path. It runs on the categorical columns
+    alone: touching the whole ~3 GB frame made pandas copy all of it.
+    """
+    X = pd.DataFrame(X).astype(object)
+    return X.where(X.notna(), np.nan)
 
 
 def to_float32(X):
@@ -107,6 +111,7 @@ def build_preprocessor(
 
     categorical_branch = SkPipeline(
         steps=[
+            ("none_to_nan", FunctionTransformer(none_to_nan, feature_names_out="one-to-one")),
             # Missing is its own category, so the encoder learns its risk
             # (missing employer/occupation data is itself a signal).
             ("impute", SimpleImputer(strategy="constant", fill_value="MISSING")),

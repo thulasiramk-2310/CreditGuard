@@ -26,6 +26,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import json
 import gc
 import warnings
 
@@ -110,6 +111,10 @@ def main() -> None:
     ap.add_argument("--sample", type=int, default=None,
                     help="Use N random rows of the whole dataset (smoke run).")
     ap.add_argument("--no-tune", action="store_true")
+    ap.add_argument("--params", type=json.loads, default=None,
+                    help="Hyperparameters as JSON; skips baselines and tuning "
+                         "(e.g. the best params printed by a previous run).")
+    ap.add_argument("--model-type", default="lgbm", help="Model family used with --params.")
     ap.add_argument("--no-register", action="store_true")
     args = ap.parse_args()
 
@@ -147,9 +152,11 @@ def main() -> None:
     X_s, y_s = X_tr.loc[search_idx], y_tr.loc[search_idx]
 
     # --- 1. Baselines ---------------------------------------------------------
-    print(f"\n=== Baseline CV ({args.folds}-fold) on {len(X_s):,} train-period rows ===")
     results = {}
-    for model_type in [m for m in available_models() if m != "rf"]:
+    model_types = [] if args.params is not None else [m for m in available_models() if m != "rf"]
+    if model_types:
+        print(f"\n=== Baseline CV ({args.folds}-fold) on {len(X_s):,} train-period rows ===")
+    for model_type in model_types:
         with mlflow.start_run(run_name=f"crms-baseline-{model_type}"):
             m = cv_oof_metrics(model_type, X_s, y_s, numeric_cols, categorical_cols,
                                args.folds, pipe_kw=pipe_kw(model_type))
@@ -159,12 +166,16 @@ def main() -> None:
             mlflow.log_metrics(m)
         results[model_type] = m
         print(f"  {model_type:6s} AUC={m['auc']:.4f}  AP={m['average_precision']:.4f}")
-    best_type = max(results, key=lambda k: results[k]["auc"])
-    print(f"Best baseline by AUC: {best_type} ({results[best_type]['auc']:.4f})")
+    if args.params is not None:
+        best_type, best_params = args.model_type, args.params
+        print(f"\nUsing given {best_type} params (baselines + tuning skipped): {best_params}")
+    else:
+        best_type = max(results, key=lambda k: results[k]["auc"])
+        print(f"Best baseline by AUC: {best_type} ({results[best_type]['auc']:.4f})")
+        best_params = {}
 
     # --- 2. Tuning --------------------------------------------------------------
-    best_params: dict = {}
-    if not args.no_tune:
+    if args.params is None and not args.no_tune:
         print(f"\n=== Optuna tuning {best_type} ({args.trials} trials, {len(X_s):,} rows) ===")
         best_params, best_auc = tune(best_type, X_s, y_s, numeric_cols, categorical_cols,
                                      args.folds, args.trials, pipe_kw=pipe_kw(best_type))
@@ -216,7 +227,7 @@ def main() -> None:
     gc.collect()
 
     with mlflow.start_run(run_name=f"crms-final-{best_type}") as run:
-        mlflow.log_params({"model_type": best_type, "stage": "final", "tuned": not args.no_tune,
+        mlflow.log_params({"model_type": best_type, "stage": "final", "tuned": args.params is not None or not args.no_tune,
                            "decision_threshold": cal["threshold"], **split_info})
         mlflow.log_params({f"hp_{k}": v for k, v in best_params.items()})
         mlflow.log_metrics({f"holdout_{k}": v for k, v in hold_metrics.items()})
