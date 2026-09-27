@@ -224,3 +224,36 @@ python -m src.models.train_crms
   missing values as NaN.
 - Refits on all weeks, registers in MLflow, writes `models/model_pipeline.joblib`
   and `models/model_meta.json`.
+
+---
+
+## Phase 4 — CI/CD
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+1. **test** — installs `requirements-dev.txt` (serving stack + test tools) and
+   runs the hermetic pytest suite (synthetic fixtures; no data, no model).
+2. **docker** — builds the image without a model and checks that the container
+   starts, `/health` answers, and `/predict` refuses cleanly with 503.
+3. **deploy** (push to `main` only) — `railway up` with the `RAILWAY_TOKEN`
+   secret; skipped when the secret is not set.
+
+### Shipping the model
+The model is not in git. Publish it as a GitHub Release, and Railway downloads
+and **verifies it by SHA-256** at build time (`scripts/fetch_model.py`; a
+pickle from an unverified source can run arbitrary code):
+```bash
+gh auth login
+python scripts/publish_model.py          # prints the variables below
+```
+Railway service variables:
+
+| Variable | Value |
+|---|---|
+| `MODEL_URL` | asset URL of `model_pipeline.joblib` |
+| `MODEL_SHA256` | its checksum (build fails on mismatch) |
+| `MODEL_META_URL` | asset URL of `model_meta.json` (tuned threshold) |
+| `MODEL_TOKEN` | private repo only: fine-grained token, Contents read-only — passed as a Docker **build secret**, never a build arg |
+
+GitHub settings: secret `RAILWAY_TOKEN`, variable `RAILWAY_SERVICE`, and an
+environment named `production`.

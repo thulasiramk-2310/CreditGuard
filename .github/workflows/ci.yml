@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-serve.txt
+      - run: pip install -r requirements-dev.txt
+      # Hermetic suite: synthetic fixtures, no dataset or trained model needed.
+      - run: pytest
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (no model baked in)
+        run: docker build -t creditguard-api:ci .
+      - name: Container starts and reports health
+        run: |
+          docker run -d --name api -p 8000:8000 creditguard-api:ci
+          for i in $(seq 1 30); do
+            if curl -sf localhost:8000/health > health.json; then break; fi
+            sleep 2
+          done
+          cat health.json
+          python3 -c "import json; h = json.load(open('health.json')); assert h['status'] == 'ok', h"
+          # Without a model /predict must refuse cleanly, not crash.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/predict \
+                 -H 'Content-Type: application/json' -d '{"applicant": {}}')
+          test "$code" = "503"
+      - if: always()
+        run: docker logs api || true
+
+  deploy:
+    needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when Railway is not configured
+        if: env.RAILWAY_TOKEN == ''
+        run: echo "RAILWAY_TOKEN secret not set - skipping deploy"
+      - name: Deploy to Railway
+        if: env.RAILWAY_TOKEN != ''
+        # Railway builds the Dockerfile; the model comes from the MODEL_URL /
+        # MODEL_SHA256 / MODEL_META_URL service variables (see README).
+        run: |
+          npm install -g @railway/cli
+          railway up --ci --service "$RAILWAY_SERVICE"

@@ -1,12 +1,24 @@
+# syntax=docker/dockerfile:1
 # CreditGuard-MLOps scoring API
 #
-# Build (model must exist at models/model_pipeline.joblib — run training first):
+# Local build (uses models/model_pipeline.joblib + model_meta.json if present):
 #   docker build -t creditguard-api .
-# Run:
 #   docker run -p 8000:8000 creditguard-api
 #
-# The model is baked into the image. To serve a different artifact without
-# rebuilding, mount it (with its model_meta.json) and point MODEL_PATH at it:
+# CI / Railway build (model is not in git): pass a URL and checksum and the
+# model is downloaded and verified at build time.
+#   docker build --build-arg MODEL_URL=https://.../model_pipeline.joblib \
+#                --build-arg MODEL_SHA256=<sha256> \
+#                --build-arg MODEL_META_URL=https://.../model_meta.json -t creditguard-api .
+# For a private repo add a read-only token as a build secret (see below).
+# The joblib file is a pickle — loading an unverified one can run arbitrary
+# code — so a URL without a matching MODEL_SHA256 fails the build.
+#
+# With no model at all the image still builds and starts; /health reports
+# model_loaded=false and /predict returns 503.
+#
+# To serve a different artifact without rebuilding, mount it (with its
+# model_meta.json) and point MODEL_PATH at it:
 #   docker run -p 8000:8000 -v "$PWD/models:/models" -e MODEL_PATH=/models/model_pipeline.joblib creditguard-api
 
 FROM python:3.11-slim
@@ -28,9 +40,18 @@ COPY requirements-serve.txt .
 RUN pip install -r requirements-serve.txt
 
 COPY src/ src/
-# model_meta.jso[n] is a glob so the build still works before the threshold
-# is tuned (the API then falls back to 0.5).
-COPY models/model_pipeline.joblib models/model_meta.jso[n] models/
+COPY scripts/fetch_model.py scripts/fetch_model.py
+# Local artifacts, if any (.dockerignore keeps only the serving files).
+COPY models/ models/
+
+ARG MODEL_URL=""
+ARG MODEL_SHA256=""
+ARG MODEL_META_URL=""
+# A token for private release assets comes in as a build secret, never an ARG:
+# ARG values are recorded in the image history, secrets are not.
+#   docker build --secret id=MODEL_TOKEN,env=MODEL_TOKEN ...
+RUN --mount=type=secret,id=MODEL_TOKEN,env=MODEL_TOKEN,required=false \
+    python scripts/fetch_model.py
 
 RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser

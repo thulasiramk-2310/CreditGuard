@@ -1,6 +1,8 @@
 # Only src/ and the trained model are needed in the image.
 .git
 .github
+scripts/*
+!scripts/fetch_model.py
 .dvc
 .venv
 .pytest_cache
@@ -21,3 +23,4 @@ tests/
 models/*
 !models/model_pipeline.joblib
 !models/model_meta.json
+!models/.gitkeep

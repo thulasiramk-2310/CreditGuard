@@ -1,0 +1,8 @@
+# CI / test dependencies: the serving stack plus what the test suite imports.
+# Much lighter than requirements.txt (no MLflow, DVC, Jupyter, Evidently),
+# so CI installs in about a minute. Tests are hermetic: no data, no model.
+-r requirements-serve.txt
+pytest==9.1.1
+httpx==0.28.1
+polars==1.44.2
+PyYAML==6.0.3
