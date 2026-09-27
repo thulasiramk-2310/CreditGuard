@@ -34,7 +34,6 @@ import joblib
 import mlflow
 import mlflow.sklearn
 import pandas as pd
-import polars as pl
 
 from src.config import (
     MLFLOW_EXPERIMENT,
@@ -48,17 +47,13 @@ from src.config import (
 )
 from src.features.pipeline import build_training_pipeline, split_feature_columns
 from src.models.metrics import compute_metrics, gini_stability, select_threshold
-from src.models.train import RANDOM_STATE, cv_oof_proba, make_estimator
-from src.models.train_crms import DATASET, load_features, pipe_kw, to_xy
+from src.models.train import cv_oof_proba, make_estimator
+from src.models.train_crms import DATASET, load_weeks, pipe_kw, to_xy
 from src.monitoring.drift import check_drift
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 ARCHIVE_DIR = MODELS_DIR / "archive"
 AUC_FLOOR = 0.70
-
-
-def window(df: pl.DataFrame, lo: int, hi: int) -> pl.DataFrame:
-    return df.filter(pl.col("WEEK_NUM").is_between(lo, hi))
 
 
 def evaluate(pipe, X: pd.DataFrame, y: pd.Series, week: pd.Series, threshold: float) -> dict:
@@ -112,12 +107,10 @@ def run(args) -> dict:
     # (e.g. trained on 2019 only) evaluates and reports but never promotes.
     backtest = champion_path.resolve() != MODEL_PIPELINE_PATH.resolve()
     record["champion_path"], record["backtest"] = str(champion_path), backtest
-    features = load_features()
-
     # --- 1. drift ----------------------------------------------------------------
-    ref = window(features, *args.reference_weeks)
-    cur = window(features, *args.eval_weeks)
-    ref_X, _, _ = to_xy(ref.sample(n=min(args.drift_sample, ref.height), seed=1))
+    # Each window is read on its own and sampled in the scan (see load_weeks).
+    ref_X, _, _ = to_xy(load_weeks(*args.reference_weeks, sample=args.drift_sample, seed=1))
+    cur = load_weeks(*args.eval_weeks)
     cur_X, _, _ = to_xy(cur.sample(n=min(args.drift_sample, cur.height), seed=2))
     drift = check_drift(champion, ref_X, cur_X,
                         html_path=REPORTS_DIR / f"retrain_drift_{datetime.now():%Y%m%d-%H%M%S}.html")
@@ -131,12 +124,10 @@ def run(args) -> dict:
         return record
 
     # --- 2. challenger -------------------------------------------------------------
-    train_df = features.filter(pl.col("WEEK_NUM") < args.eval_weeks[0])
-    if args.train_sample and train_df.height > args.train_sample:
-        train_df = train_df.sample(n=args.train_sample, seed=RANDOM_STATE)
+    train_df = load_weeks(None, args.eval_weeks[0] - 1, sample=args.train_sample or None)
     X_tr, y_tr, _ = to_xy(train_df)
     X_ev, y_ev, week_ev = to_xy(cur)
-    del features, train_df
+    del train_df, cur, ref_X
     num, cat = split_feature_columns(X_tr)
     model_type, params = champ_meta["model_type"], champ_meta.get("params", {})
     print(f"challenger: {model_type} on {len(X_tr):,} rows (weeks < {args.eval_weeks[0]})")

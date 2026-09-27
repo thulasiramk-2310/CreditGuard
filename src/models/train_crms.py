@@ -49,7 +49,7 @@ from src.config import (
 )
 from src.features.crms_build import BASE_COLS, load_config
 from src.features.pipeline import build_training_pipeline, split_feature_columns
-from src.models.metrics import compute_metrics, gini_stability
+from src.models.metrics import gini_stability
 from src.models.train import (
     RANDOM_STATE,
     available_models,
@@ -82,6 +82,27 @@ def load_features(sample: int | None = None) -> pl.DataFrame:
     if sample:
         df = df.sample(n=min(sample, df.height), seed=RANDOM_STATE)
     return df
+
+
+def load_weeks(lo: int | None = None, hi: int | None = None,
+               sample: int | None = None, seed: int = RANDOM_STATE) -> pl.DataFrame:
+    """Rows with ``lo <= WEEK_NUM <= hi``, optionally ~``sample`` of them.
+
+    Filtering and sampling happen inside the parquet scan (hash of case_id), so
+    only the selected rows are ever materialized — loading the whole 3 GB
+    table to keep a slice of it exhausted RAM on the 16 GB laptop.
+    """
+    lf = pl.scan_parquet(PROJECT_ROOT / load_config()["output"])
+    if lo is not None:
+        lf = lf.filter(pl.col("WEEK_NUM") >= lo)
+    if hi is not None:
+        lf = lf.filter(pl.col("WEEK_NUM") <= hi)
+    if sample:
+        n = lf.select(pl.len()).collect().item()
+        if n > sample:
+            keep = int(1_000_000 * sample / n)
+            lf = lf.filter(pl.col("case_id").hash(seed) % 1_000_000 < keep)
+    return lf.collect()
 
 
 def to_xy(df: pl.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:

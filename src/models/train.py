@@ -29,7 +29,6 @@ from datetime import datetime, timezone
 import joblib
 import mlflow
 import mlflow.sklearn
-import numpy as np
 import optuna
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier

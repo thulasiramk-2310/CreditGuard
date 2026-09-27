@@ -24,13 +24,12 @@ from types import SimpleNamespace
 
 import joblib
 import mlflow
-import polars as pl
 
 from src.config import MLFLOW_EXPERIMENT, MLFLOW_TRACKING_URI, MODEL_META_PATH, MODELS_DIR
 from src.features.pipeline import build_training_pipeline, split_feature_columns
 from src.models.metrics import select_threshold
-from src.models.train import RANDOM_STATE, cv_oof_proba, make_estimator
-from src.models.train_crms import load_features, pipe_kw, to_xy
+from src.models.train import cv_oof_proba, make_estimator
+from src.models.train_crms import load_weeks, pipe_kw, to_xy
 from src.pipelines import retrain
 
 BACKTEST_DIR = MODELS_DIR / "backtest"
@@ -39,9 +38,7 @@ BACKTEST_DIR = MODELS_DIR / "backtest"
 def train_champion(until_week: int, sample: int, folds: int) -> None:
     prod = json.loads(MODEL_META_PATH.read_text())
     model_type, params = prod["model_type"], prod.get("params", {})
-    df = load_features().filter(pl.col("WEEK_NUM") < until_week)
-    if df.height > sample:
-        df = df.sample(n=sample, seed=RANDOM_STATE)
+    df = load_weeks(None, until_week - 1, sample=sample)
     period = f"{df['date_decision'].min()}..{df['date_decision'].max()}"
     X, y, _ = to_xy(df)
     del df
