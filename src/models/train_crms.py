@@ -35,6 +35,7 @@ import mlflow.sklearn
 import optuna
 import pandas as pd
 import polars as pl
+from sklearn.metrics import roc_auc_score
 
 from src.config import (
     MLFLOW_EXPERIMENT,
@@ -62,6 +63,8 @@ from src.models.train import (
 DATASET = "home-credit-crms-2019-2020"
 TREE_PIPE = {"smote": False, "numeric": "passthrough"}
 LINEAR_PIPE = {"smote": False, "numeric": "impute_scale"}
+# Train AUC this far above holdout AUC is flagged as overfitting.
+OVERFIT_GAP = 0.05
 
 
 def pipe_kw(model_type: str) -> dict:
@@ -84,6 +87,12 @@ def to_xy(df: pl.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     """Split a polars frame into (X, y, week) pandas objects, float32 numerics."""
     X = df.drop(BASE_COLS).with_columns(pl.col(pl.Boolean).cast(pl.Float32)).to_pandas()
     return X, df["target"].to_pandas(), df["WEEK_NUM"].to_pandas()
+
+
+def holdout_auc_by_month(month, y, proba) -> dict[str, float]:
+    frame = pd.DataFrame({"m": month.to_numpy(), "y": y.to_numpy(), "p": proba})
+    return {str(m): float(roc_auc_score(g["y"], g["p"]))
+            for m, g in frame.groupby("m") if g["y"].nunique() == 2}
 
 
 def week_range(df: pl.DataFrame) -> str:
@@ -128,6 +137,7 @@ def main() -> None:
 
     X_tr, y_tr, _ = to_xy(train_df)
     X_hold, y_hold, week_hold = to_xy(hold_df)
+    month_hold = hold_df["MONTH"].to_pandas()
     del train_df, hold_df
     gc.collect()
     numeric_cols, categorical_cols = split_feature_columns(X_tr)
@@ -171,6 +181,26 @@ def main() -> None:
     stability = gini_stability(week_hold, y_hold, cal["hold_proba"])
     print("  holdout " + "  ".join(f"{k}={v:.4f}" for k, v in stability.items()))
     hold_metrics = cal["holdout_tuned"]
+
+    # --- Overfitting check -----------------------------------------------------
+    # Same model (fit on the train period) scored on its own training rows,
+    # on out-of-fold rows, and on the unseen future weeks. Memorization shows as
+    # a train AUC far above the other two.
+    train_auc = roc_auc_score(y_tr, cal["pipe"].predict_proba(X_tr)[:, 1])
+    overfit = {
+        "train_auc": float(train_auc),
+        "oof_auc": cal["oof_auc"],
+        "holdout_auc": hold_metrics["auc"],
+        "train_minus_holdout": float(train_auc - hold_metrics["auc"]),
+        "train_minus_oof": float(train_auc - cal["oof_auc"]),
+    }
+    monthly = holdout_auc_by_month(month_hold, y_hold, cal["hold_proba"])
+    print("\n=== Overfitting check ===")
+    print(f"  AUC train (in-sample)={overfit['train_auc']:.4f}  OOF={overfit['oof_auc']:.4f}  "
+          f"holdout={overfit['holdout_auc']:.4f}  gap train-holdout={overfit['train_minus_holdout']:+.4f}")
+    print("  holdout AUC by month: " + "  ".join(f"{m}={a:.4f}" for m, a in monthly.items()))
+    if overfit["train_minus_holdout"] > OVERFIT_GAP:
+        print(f"  WARNING: train-holdout AUC gap above {OVERFIT_GAP} - model may be overfit")
     input_example = X_hold.head(3)
     del X_tr, y_tr, X_hold, y_hold, cal["pipe"]
     gc.collect()
@@ -191,6 +221,7 @@ def main() -> None:
         mlflow.log_params({f"hp_{k}": v for k, v in best_params.items()})
         mlflow.log_metrics({f"holdout_{k}": v for k, v in hold_metrics.items()})
         mlflow.log_metrics({f"holdout_{k}": v for k, v in stability.items()})
+        mlflow.log_metrics({f"overfit_{k}": v for k, v in overfit.items()})
         register_name = None if args.no_register else REGISTERED_MODEL_NAME
         mlflow.sklearn.log_model(
             prod_pipe,
@@ -206,7 +237,8 @@ def main() -> None:
     joblib.dump(prod_pipe, MODEL_PIPELINE_PATH)
     write_model_meta(MODEL_META_PATH, model_type=best_type, params=best_params,
                      calibration=cal, enriched=True,
-                     extra={**split_info, "holdout_stability": stability})
+                     extra={**split_info, "holdout_stability": stability,
+                            "overfit_check": overfit, "holdout_auc_by_month": monthly})
     print(f"  saved {MODEL_PIPELINE_PATH} and {MODEL_META_PATH}")
 
 

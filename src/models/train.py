@@ -94,7 +94,8 @@ def make_estimator(model_type: str, params: dict | None = None):
         )
     if model_type == "lgbm":
         return LGBMClassifier(
-            n_jobs=-1, random_state=RANDOM_STATE, verbose=-1, **params
+            # subsample_freq=1: LightGBM ignores `subsample` (row bagging) without it.
+            n_jobs=-1, random_state=RANDOM_STATE, verbose=-1, subsample_freq=1, **params
         )
     raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -157,6 +158,7 @@ def calibrate_threshold(
     return {
         "threshold": threshold,
         "oof_f1": oof_f1,
+        "oof_auc": compute_metrics(y_tr, oof)["auc"],
         "holdout_default": compute_metrics(y_hold, hold_proba),
         "holdout_tuned": compute_metrics(y_hold, hold_proba, threshold=threshold),
         "hold_proba": hold_proba,
@@ -217,6 +219,8 @@ def suggest_params(trial, model_type):
             "subsample": trial.suggest_float("subsample", 0.6, 1.0),
             "colsample_bytree": trial.suggest_float("colsample_bytree", 0.6, 1.0),
             "reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
+            # Minimum applicants per leaf: large values stop leaves fitting tiny groups.
+            "min_child_samples": trial.suggest_int("min_child_samples", 20, 500, log=True),
         }
     raise ValueError(model_type)
 
