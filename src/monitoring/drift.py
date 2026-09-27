@@ -83,27 +83,42 @@ def feature_drift(
     from evidently import Report
     from evidently.presets import DataDriftPreset
 
-    snap = Report([DataDriftPreset(columns=columns, drift_share=drift_share)]).run(
-        current_data=current[columns], reference_data=reference[columns]
-    )
-    if html_path is not None:
-        html_path.parent.mkdir(parents=True, exist_ok=True)
-        snap.save_html(str(html_path))
+    # A feature empty in one window (introduced or retired upstream) cannot be
+    # compared statistically — and is itself drift. Flag it, test the rest.
+    per_column = {}
+    comparable = []
+    for col in columns:
+        ref_empty, cur_empty = reference[col].isna().all(), current[col].isna().all()
+        if ref_empty and cur_empty:
+            continue
+        if ref_empty or cur_empty:
+            per_column[col] = {"method": "availability", "value": 1.0, "threshold": 0.0,
+                               "drifted": True,
+                               "note": "empty in " + ("reference" if ref_empty else "current")}
+        else:
+            comparable.append(col)
 
-    per_column, share, count = {}, 0.0, 0
-    for m in snap.dict()["metrics"]:
-        cfg = m["config"]
-        if cfg["type"].endswith("DriftedColumnsCount"):
-            share, count = float(m["value"]["share"]), int(m["value"]["count"])
-        elif cfg["type"].endswith("ValueDrift"):
-            per_column[cfg["column"]] = {
-                "method": cfg["method"],
-                "value": float(m["value"]),
-                "threshold": float(cfg["threshold"]),
-                "drifted": _column_drifted(cfg["method"], float(m["value"]), float(cfg["threshold"])),
-            }
+    if comparable:
+        snap = Report([DataDriftPreset(columns=comparable, drift_share=drift_share)]).run(
+            current_data=current[comparable], reference_data=reference[comparable]
+        )
+        if html_path is not None:
+            html_path.parent.mkdir(parents=True, exist_ok=True)
+            snap.save_html(str(html_path))
+        for m in snap.dict()["metrics"]:
+            cfg = m["config"]
+            if cfg["type"].endswith("ValueDrift"):
+                value, threshold = float(m["value"]), float(cfg["threshold"])
+                per_column[cfg["column"]] = {
+                    "method": cfg["method"], "value": value, "threshold": threshold,
+                    "drifted": _column_drifted(cfg["method"], value, threshold),
+                }
+
+    n = len(per_column)
+    count = sum(c["drifted"] for c in per_column.values())
+    share = count / n if n else 0.0
     return {
-        "n_columns": len(columns),
+        "n_columns": n,
         "n_drifted": count,
         "drift_share": share,
         "dataset_drift": share >= drift_share,
@@ -163,7 +178,7 @@ def main() -> None:
     pipeline = joblib.load(MODEL_PIPELINE_PATH)
     ref = _load_weeks(*args.reference_weeks, args.sample, seed=1)
     cur = _load_weeks(*args.current_weeks, args.sample, seed=2)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     html = REPORTS_DIR / f"drift_{stamp}.html"
     result = check_drift(pipeline, ref, cur, n_features=args.features, html_path=html)
     result["reference_weeks"], result["current_weeks"] = args.reference_weeks, args.current_weeks

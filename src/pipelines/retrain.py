@@ -120,7 +120,7 @@ def run(args) -> dict:
     ref_X, _, _ = to_xy(ref.sample(n=min(args.drift_sample, ref.height), seed=1))
     cur_X, _, _ = to_xy(cur.sample(n=min(args.drift_sample, cur.height), seed=2))
     drift = check_drift(champion, ref_X, cur_X,
-                        html_path=REPORTS_DIR / f"retrain_drift_{datetime.now():%Y%m%d-%H%M}.html")
+                        html_path=REPORTS_DIR / f"retrain_drift_{datetime.now():%Y%m%d-%H%M%S}.html")
     record["drift"] = {k: v for k, v in drift.items() if k != "feature_drift"}
     record["drift"]["feature_drift_share"] = drift["feature_drift"]["drift_share"]
     print(f"drift: features {drift['feature_drift']['drift_share']:.0%} drifted, "

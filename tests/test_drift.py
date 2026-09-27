@@ -48,3 +48,15 @@ def test_check_drift_flags_shifted_window_only(tree_pipe, train_df):
     drifted = check_drift(tree_pipe, ref, shifted, n_features=5)
     assert drifted["drift_detected"]
     assert drifted["feature_drift"]["n_drifted"] >= 1
+
+
+def test_feature_missing_in_one_window_counts_as_drift():
+    from src.monitoring.drift import feature_drift
+
+    rng = np.random.default_rng(1)
+    ref = pd.DataFrame({"a": rng.normal(0, 1, 500), "new_feat": np.nan})
+    cur = pd.DataFrame({"a": rng.normal(0, 1, 500), "new_feat": rng.normal(0, 1, 500)})
+    out = feature_drift(ref, cur, ["a", "new_feat"], drift_share=0.3)
+    assert out["columns"]["new_feat"]["method"] == "availability"
+    assert out["columns"]["new_feat"]["drifted"] and not out["columns"]["a"]["drifted"]
+    assert out["n_drifted"] == 1 and out["drift_share"] == 0.5
