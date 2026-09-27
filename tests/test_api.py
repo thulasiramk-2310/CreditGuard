@@ -3,11 +3,13 @@ pointed at the service, so no real artifact or dataset is required."""
 import math
 
 import joblib
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
 
 from src.api import app as appmod
+from src.api.model_service import ModelService
 from src.features.pipeline import build_training_pipeline, split_feature_columns
 
 
@@ -39,6 +41,21 @@ def test_predict_returns_score_and_label(trained_model_path):
         assert 0.0 <= body["default_probability"] <= 1.0
         assert body["risk_label"] in {"LOW", "MEDIUM", "HIGH"}
         assert "explanation" in body
+
+
+def test_json_null_scores_same_as_nan(trained_model_path):
+    """A JSON null must be treated as missing, exactly like NaN in training.
+    Regression: None categoricals were target-encoded as an unseen category."""
+    path, X = trained_model_path
+    service = ModelService(model_path=path)
+    service.load()
+    frame = X.iloc[[0]].copy()
+    frame[["CODE_GENDER", "NAME_INCOME_TYPE", "AMT_ANNUITY"]] = np.nan
+    expected = service.pipeline.predict_proba(frame)[0, 1]
+
+    applicant = _json_safe(frame.iloc[0].to_dict())
+    assert applicant["CODE_GENDER"] is None
+    assert service.predict_proba(applicant) == pytest.approx(expected, abs=1e-12)
 
 
 def test_predict_tolerates_missing_history_columns(trained_model_path):

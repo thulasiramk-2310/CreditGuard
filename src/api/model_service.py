@@ -74,7 +74,10 @@ class ModelService:
             # Add any missing expected columns as NaN, drop unexpected extras,
             # and order exactly as the pipeline was fit.
             df = df.reindex(columns=self._expected_columns)
-        return df
+        # JSON null arrives as None. The imputers only treat NaN as missing, so a
+        # None categorical would be target-encoded as an unseen category — a
+        # value never seen in training that skews the score badly.
+        return df.where(df.notna(), np.nan)
 
     def _transform(self, X: pd.DataFrame) -> np.ndarray:
         """Apply only the preprocessing steps (clean + columns)."""
