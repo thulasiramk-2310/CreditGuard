@@ -22,7 +22,9 @@ Run:
 from __future__ import annotations
 
 import argparse
+import json
 import warnings
+from datetime import datetime, timezone
 
 import joblib
 import mlflow
@@ -36,6 +38,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_te
 from src.config import (
     MLFLOW_EXPERIMENT,
     MLFLOW_TRACKING_URI,
+    MODEL_META_PATH,
     MODEL_PIPELINE_PATH,
     MODELS_DIR,
     REGISTERED_MODEL_NAME,
@@ -45,7 +48,7 @@ from src.data.load import load_application_train
 from src.data.validate import validate_application
 from src.features.aggregate import load_enriched_application
 from src.features.pipeline import build_training_pipeline, split_feature_columns
-from src.models.metrics import compute_metrics
+from src.models.metrics import compute_metrics, select_threshold
 
 RANDOM_STATE = 42
 
@@ -105,8 +108,8 @@ def available_models() -> list[str]:
     return models
 
 
-def cv_oof_metrics(model_type, X, y, numeric_cols, categorical_cols, folds, params=None):
-    """Out-of-fold AUC/precision/recall/F1 via leakage-safe pipeline CV.
+def cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params=None):
+    """Out-of-fold positive-class probabilities via leakage-safe pipeline CV.
 
     ``cross_val_predict`` fits the whole pipeline (incl. SMOTE + TargetEncoder)
     on each training fold and predicts the held-out fold — samplers are bypassed
@@ -118,7 +121,62 @@ def cv_oof_metrics(model_type, X, y, numeric_cols, categorical_cols, folds, para
     # n_jobs=1 at the CV level: the estimators already use n_jobs=-1 internally,
     # and nested parallelism is unstable on Windows.
     oof = cross_val_predict(pipe, X, y, cv=skf, method="predict_proba", n_jobs=1)
-    return compute_metrics(y, oof[:, 1])
+    return oof[:, 1]
+
+
+def cv_oof_metrics(model_type, X, y, numeric_cols, categorical_cols, folds, params=None):
+    """Out-of-fold AUC/precision/recall/F1 via leakage-safe pipeline CV."""
+    oof = cv_oof_proba(model_type, X, y, numeric_cols, categorical_cols, folds, params)
+    return compute_metrics(y, oof)
+
+
+def calibrate_threshold(
+    model_type, params, X_tr, y_tr, X_hold, y_hold, numeric_cols, categorical_cols, folds
+) -> dict:
+    """Pick the F1-optimal decision threshold and measure it honestly.
+
+    The threshold comes from out-of-fold predictions on the training split only;
+    the holdout is scored once, at that threshold, by a pipeline fit on X_tr.
+    Returns the threshold, its OOF F1, and holdout metrics at 0.5 and at it.
+    """
+    oof = cv_oof_proba(model_type, X_tr, y_tr, numeric_cols, categorical_cols, folds, params)
+    threshold, oof_f1 = select_threshold(y_tr, oof)
+
+    pipe = build_training_pipeline(
+        numeric_cols, categorical_cols, make_estimator(model_type, params)
+    )
+    pipe.fit(X_tr, y_tr)
+    hold_proba = pipe.predict_proba(X_hold)[:, 1]
+    return {
+        "threshold": threshold,
+        "oof_f1": oof_f1,
+        "holdout_default": compute_metrics(y_hold, hold_proba),
+        "holdout_tuned": compute_metrics(y_hold, hold_proba, threshold=threshold),
+        "hold_proba": hold_proba,
+    }
+
+
+def write_model_meta(path, *, model_type, params, calibration, enriched) -> None:
+    """Save serving metadata next to the model pipeline (read by the API)."""
+    meta = {
+        "model_type": model_type,
+        "params": params,
+        "enriched": enriched,
+        "decision_threshold": calibration["threshold"],
+        "threshold_objective": "max F1 on out-of-fold predictions",
+        "oof_f1": calibration["oof_f1"],
+        "holdout_metrics": calibration["holdout_tuned"],
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    path.write_text(json.dumps(meta, indent=2))
+
+
+def print_calibration(cal: dict) -> None:
+    print(f"  threshold={cal['threshold']:.4f}  (OOF F1={cal['oof_f1']:.4f})")
+    for label, key in (("@0.50", "holdout_default"), ("@tuned", "holdout_tuned")):
+        m = cal[key]
+        print(f"  holdout {label:7s} P={m['precision']:.3f} R={m['recall']:.3f} "
+              f"F1={m['f1']:.3f}  AUC={m['auc']:.4f}")
 
 
 def suggest_params(trial, model_type):
@@ -240,16 +298,15 @@ def main() -> None:
         )
         print(f"  best CV AUC={best_auc:.4f}  params={best_params}")
 
-    # --- 3. Fit tuned pipeline, evaluate on holdout ---------------------------
-    print("\n=== Final fit + holdout evaluation ===")
-    final_estimator = make_estimator(best_type, best_params)
-    final_pipe = build_training_pipeline(
-        numeric_cols, categorical_cols, final_estimator
+    # --- 3. Decision threshold (OOF) + holdout evaluation --------------------
+    print("\n=== Decision threshold (max OOF F1) + holdout evaluation ===")
+    cal = calibrate_threshold(
+        best_type, best_params, X_tr, y_tr, X_hold, y_hold,
+        numeric_cols, categorical_cols, args.folds,
     )
-    final_pipe.fit(X_tr, y_tr)
-    hold_proba = final_pipe.predict_proba(X_hold)[:, 1]
-    hold_metrics = compute_metrics(y_hold, hold_proba)
-    print("  holdout: " + "  ".join(f"{k}={v:.4f}" for k, v in hold_metrics.items()))
+    print_calibration(cal)
+    hold_metrics = cal["holdout_tuned"]
+    hold_proba = cal["hold_proba"]
 
     # --- 4. Refit on ALL data, log + register the production model ------------
     print("\n=== Refit on full data + MLflow registry ===")
@@ -263,6 +320,7 @@ def main() -> None:
         mlflow.log_param("tuned", not args.no_tune)
         for k, v in best_params.items():
             mlflow.log_param(f"hp_{k}", v)
+        mlflow.log_param("decision_threshold", cal["threshold"])
         mlflow.log_metrics({f"holdout_{k}": v for k, v in hold_metrics.items()})
 
         signature = mlflow.models.infer_signature(X_hold, hold_proba)
@@ -282,6 +340,11 @@ def main() -> None:
 
     joblib.dump(prod_pipe, MODEL_PIPELINE_PATH)
     print(f"  saved fitted pipeline -> {MODEL_PIPELINE_PATH}")
+    write_model_meta(
+        MODEL_META_PATH, model_type=best_type, params=best_params,
+        calibration=cal, enriched=args.enriched,
+    )
+    print(f"  saved serving metadata -> {MODEL_META_PATH}")
     print("\nDone. Inspect runs:  mlflow ui --backend-store-uri "
           f"{MLFLOW_TRACKING_URI} --port 5000")
 

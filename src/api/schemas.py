@@ -35,8 +35,11 @@ class Explanation(BaseModel):
 
 class PredictResponse(BaseModel):
     default_probability: float = Field(..., ge=0.0, le=1.0)
-    risk_label: str = Field(..., description="LOW / MEDIUM / HIGH by threshold band.")
-    threshold: float = Field(..., description="Decision threshold used for the label.")
+    decision: str = Field(
+        ..., description="DECLINE if default_probability >= threshold, else APPROVE."
+    )
+    risk_label: str = Field(..., description="LOW / MEDIUM / HIGH by probability band.")
+    threshold: float = Field(..., description="Decision threshold used for the decision.")
     explanation: Explanation
 
 
@@ -46,3 +49,6 @@ class HealthResponse(BaseModel):
     model_source: str | None = None
     n_features_in: int | None = None
     threshold: float
+    threshold_source: str = Field(
+        ..., description="Path of model_meta.json, or 'default' if not tuned."
+    )

@@ -6,7 +6,7 @@
 #   docker run -p 8000:8000 creditguard-api
 #
 # The model is baked into the image. To serve a different artifact without
-# rebuilding, mount it and point MODEL_PATH at it:
+# rebuilding, mount it (with its model_meta.json) and point MODEL_PATH at it:
 #   docker run -p 8000:8000 -v "$PWD/models:/models" -e MODEL_PATH=/models/model_pipeline.joblib creditguard-api
 
 FROM python:3.11-slim
@@ -28,7 +28,9 @@ COPY requirements-serve.txt .
 RUN pip install -r requirements-serve.txt
 
 COPY src/ src/
-COPY models/model_pipeline.joblib models/model_pipeline.joblib
+# model_meta.jso[n] is a glob so the build still works before the threshold
+# is tuned (the API then falls back to 0.5).
+COPY models/model_pipeline.joblib models/model_meta.jso[n] models/
 
 RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser

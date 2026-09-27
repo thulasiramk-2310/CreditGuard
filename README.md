@@ -142,6 +142,16 @@ table (bureau + previous_application aggregates, `config/features.yaml`), tunes
 the best with Optuna, logs every run to MLflow, registers the winner as
 `creditguard-default-model`, and saves `models/model_pipeline.joblib`.
 
+Training also picks the decision threshold: the cut that maximizes F1 on
+out-of-fold predictions from the training split (the holdout is not used to
+choose it). The threshold and holdout metrics are saved to
+`models/model_meta.json`, which the API reads at startup.
+
+To tune the threshold of an already-trained model without retraining:
+```bash
+python -m src.models.calibrate
+```
+
 Current model: LightGBM, holdout AUC 0.772.
 
 ---
@@ -154,13 +164,14 @@ uvicorn src.api.app:app --reload
 ```
 - `GET /health` — model status, feature count, threshold
 - `POST /predict` — `{"applicant": {column: value, ...}}` → default probability,
-  LOW/MEDIUM/HIGH risk label, top SHAP risk/protective factors.
+  APPROVE/DECLINE decision (tuned threshold), LOW/MEDIUM/HIGH risk band,
+  top SHAP risk/protective factors.
   Missing columns are imputed, so partial records are accepted.
 
 Interactive docs: <http://localhost:8000/docs>
 
 ### Docker
-The image bakes in `models/model_pipeline.joblib`, so train first.
+The image bakes in `models/model_pipeline.joblib` and `models/model_meta.json`, so train first.
 ```bash
 docker build -t creditguard-api .
 docker run -p 8000:8000 creditguard-api

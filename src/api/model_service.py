@@ -11,14 +11,16 @@ explanation carries a note instead of factors.
 """
 from __future__ import annotations
 
+import json
 import warnings
+from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from src.config import MODEL_PIPELINE_PATH
+from src.config import DECISION_THRESHOLD, MODEL_META_FILENAME, MODEL_PIPELINE_PATH
 from src.features.pipeline import get_feature_names
 
 try:  # optional dependency (Layer 2)
@@ -38,12 +40,16 @@ class ModelService:
         self._explainer = None
         self._feature_names: list[str] = []
         self._expected_columns: list[str] | None = None
+        self.threshold: float = DECISION_THRESHOLD
+        self.threshold_source = "default"
 
     def load(self) -> None:
         # Reset first so a failed load leaves no stale model behind.
         self.pipeline = None
         self._explainer = None
         self._expected_columns = None
+        self.threshold, self.threshold_source = DECISION_THRESHOLD, "default"
+        self._load_meta()  # before the model, so a bad meta file leaves nothing loaded
         self.pipeline = joblib.load(self.model_path)
         # Columns the pipeline was fit on. A single API request may omit the
         # aggregated history features (new applicant with no bureau/prev record);
@@ -57,6 +63,17 @@ class ModelService:
                 self._feature_names = get_feature_names(self.pipeline)
             except Exception:
                 self._explainer = None
+
+    def _load_meta(self) -> None:
+        """Use the tuned threshold from model_meta.json next to the model, if any."""
+        meta_path = Path(self.model_path).with_name(MODEL_META_FILENAME)
+        if not meta_path.exists():
+            return
+        meta = json.loads(meta_path.read_text())
+        threshold = float(meta["decision_threshold"])
+        if not 0.0 < threshold < 1.0:
+            raise ValueError(f"decision_threshold out of range in {meta_path}: {threshold}")
+        self.threshold, self.threshold_source = threshold, str(meta_path)
 
     @property
     def is_loaded(self) -> bool:

@@ -33,6 +33,11 @@ FEATURE_PIPELINE_PATH = MODELS_DIR / "feature_pipeline.joblib"
 # MODEL_PATH overrides the location at serve time (e.g. a mounted volume in Docker).
 MODEL_PIPELINE_PATH = Path(os.getenv("MODEL_PATH", MODELS_DIR / "model_pipeline.joblib"))
 
+# Serving metadata (tuned decision threshold, holdout metrics) written by
+# training. The API looks for this file next to whichever model it loads.
+MODEL_META_FILENAME = "model_meta.json"
+MODEL_META_PATH = MODEL_PIPELINE_PATH.with_name(MODEL_META_FILENAME)
+
 # --- Schema ----------------------------------------------------------------
 TARGET = "TARGET"
 ID_COLUMN = "SK_ID_CURR"
@@ -46,6 +51,8 @@ REGISTERED_MODEL_NAME = "creditguard-default-model"
 # Default-rate baseline is ~8%. Probabilities below LOW are low risk, above HIGH
 # are high risk, in-between is medium. Tune these once a business threshold is
 # chosen (Phase 3 threshold-selection step).
-DECISION_THRESHOLD = 0.50  # binary accept/decline cut (revisit via F1/cost curve)
+# Fallback accept/decline cut, used only when model_meta.json is missing. The
+# tuned value (max out-of-fold F1) is written there by training.
+DECISION_THRESHOLD = 0.50
 RISK_BAND_LOW = 0.08
 RISK_BAND_HIGH = 0.20

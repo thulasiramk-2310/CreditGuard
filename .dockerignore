@@ -17,6 +17,7 @@ tests/
 *.log
 *.md
 
-# Keep only the serving artifact from models/
+# Keep only the serving artifacts from models/
 models/*
 !models/model_pipeline.joblib
+!models/model_meta.json

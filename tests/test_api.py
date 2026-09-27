@@ -1,5 +1,6 @@
 """API tests — hermetic: a tiny model is trained on synthetic fixtures and
 pointed at the service, so no real artifact or dataset is required."""
+import json
 import math
 
 import joblib
@@ -40,6 +41,7 @@ def test_predict_returns_score_and_label(trained_model_path):
         body = resp.json()
         assert 0.0 <= body["default_probability"] <= 1.0
         assert body["risk_label"] in {"LOW", "MEDIUM", "HIGH"}
+        assert body["decision"] in {"APPROVE", "DECLINE"}
         assert "explanation" in body
 
 
@@ -56,6 +58,32 @@ def test_json_null_scores_same_as_nan(trained_model_path):
     applicant = _json_safe(frame.iloc[0].to_dict())
     assert applicant["CODE_GENDER"] is None
     assert service.predict_proba(applicant) == pytest.approx(expected, abs=1e-12)
+
+
+def test_tuned_threshold_from_meta_drives_decision(trained_model_path):
+    path, X = trained_model_path
+    row = {"applicant": _json_safe(X.iloc[0].to_dict())}
+    appmod.service.model_path = path
+    meta = path.with_name("model_meta.json")
+
+    for threshold, expected in ((0.0001, "DECLINE"), (0.9999, "APPROVE")):
+        meta.write_text(json.dumps({"decision_threshold": threshold}))
+        with TestClient(appmod.app) as client:
+            health = client.get("/health").json()
+            assert health["threshold"] == threshold
+            assert health["threshold_source"] == str(meta)
+            body = client.post("/predict", json=row).json()
+            assert body["threshold"] == threshold
+            assert body["decision"] == expected
+
+
+def test_default_threshold_without_meta(trained_model_path):
+    path, _ = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        health = client.get("/health").json()
+        assert health["threshold"] == 0.5
+        assert health["threshold_source"] == "default"
 
 
 def test_predict_tolerates_missing_history_columns(trained_model_path):

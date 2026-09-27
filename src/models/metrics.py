@@ -10,6 +10,7 @@ import numpy as np
 from sklearn.metrics import (
     average_precision_score,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -34,3 +35,19 @@ def compute_metrics(
         "recall": float(recall_score(y_true, y_pred, zero_division=0)),
         "f1": float(f1_score(y_true, y_pred, zero_division=0)),
     }
+
+
+def select_threshold(y_true, y_proba) -> tuple[float, float]:
+    """Return ``(threshold, f1)`` for the cut that maximizes F1.
+
+    Pass out-of-fold probabilities, never holdout ones — choosing the cut on the
+    data it is evaluated on would overstate precision/recall.
+    """
+    precision, recall, thresholds = precision_recall_curve(y_true, y_proba)
+    # The curve has one more (precision, recall) point than thresholds; the
+    # last point (recall=0) has no threshold, so drop it.
+    precision, recall = precision[:-1], recall[:-1]
+    denom = precision + recall
+    f1 = np.divide(2 * precision * recall, denom, out=np.zeros_like(denom), where=denom > 0)
+    best = int(np.argmax(f1))
+    return float(thresholds[best]), float(f1[best])

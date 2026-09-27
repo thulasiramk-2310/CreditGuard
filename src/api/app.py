@@ -2,7 +2,7 @@
 
 Endpoints:
 - GET  /health   model status, version, feature count, active threshold
-- POST /predict  score one applicant -> default probability + risk label + SHAP
+- POST /predict  score one applicant -> probability, APPROVE/DECLINE, risk band, SHAP
 
 The model is loaded once at startup. If the artifact is missing (model not yet
 trained) the app still starts and /health reports ``model_loaded: false`` — so
@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 
-from src.config import DECISION_THRESHOLD, RISK_BAND_HIGH, RISK_BAND_LOW
+from src.config import RISK_BAND_HIGH, RISK_BAND_LOW
 from src.api.model_service import ModelService
 from src.api.schemas import (
     Explanation,
@@ -58,7 +58,8 @@ def health() -> HealthResponse:
         model_loaded=service.is_loaded,
         model_source=str(service.model_path) if service.is_loaded else None,
         n_features_in=service.n_features_in,
-        threshold=DECISION_THRESHOLD,
+        threshold=service.threshold,
+        threshold_source=service.threshold_source,
     )
 
 
@@ -74,7 +75,8 @@ def predict(req: PredictRequest) -> PredictResponse:
 
     return PredictResponse(
         default_probability=round(prob, 4),
+        decision="DECLINE" if prob >= service.threshold else "APPROVE",
         risk_label=risk_label(prob),
-        threshold=DECISION_THRESHOLD,
+        threshold=service.threshold,
         explanation=Explanation(**explanation),
     )
