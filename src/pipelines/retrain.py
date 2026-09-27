@@ -39,6 +39,7 @@ import polars as pl
 from src.config import (
     MLFLOW_EXPERIMENT,
     MLFLOW_TRACKING_URI,
+    MODEL_META_FILENAME,
     MODEL_META_PATH,
     MODEL_PIPELINE_PATH,
     MODELS_DIR,
@@ -103,8 +104,14 @@ def promote(pipe, meta: dict, input_example: pd.DataFrame, register: bool) -> st
 def run(args) -> dict:
     record: dict = {"started_at": datetime.now().isoformat(timespec="seconds"),
                     "eval_weeks": args.eval_weeks, "reference_weeks": args.reference_weeks}
-    champion = joblib.load(MODEL_PIPELINE_PATH)
-    champ_meta = json.loads(MODEL_META_PATH.read_text())
+    champion_path = Path(args.champion_path)
+    champion = joblib.load(champion_path)
+    # Every model keeps its model_meta.json next to it (production included).
+    champ_meta = json.loads(champion_path.with_name(MODEL_META_FILENAME).read_text())
+    # Only the production champion can be replaced; a backtest champion
+    # (e.g. trained on 2019 only) evaluates and reports but never promotes.
+    backtest = champion_path.resolve() != MODEL_PIPELINE_PATH.resolve()
+    record["champion_path"], record["backtest"] = str(champion_path), backtest
     features = load_features()
 
     # --- 1. drift ----------------------------------------------------------------
@@ -158,7 +165,7 @@ def run(args) -> dict:
         mlflow.log_metrics({f"challenger_{k}": v for k, v in chall_m.items()})
         mlflow.log_metrics({"drift_score_psi": drift["score_psi"],
                             "drift_feature_share": drift["feature_drift"]["drift_share"]})
-        if ok and not args.dry_run:
+        if ok and not args.dry_run and not backtest:
             meta = {**champ_meta, "decision_threshold": threshold,
                     "threshold_objective": "max F1 on out-of-fold predictions",
                     "holdout_metrics": {k: chall_m[k] for k in
@@ -186,6 +193,9 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="Retrain even without drift.")
     ap.add_argument("--dry-run", action="store_true", help="Evaluate but never promote.")
     ap.add_argument("--no-register", action="store_true")
+    ap.add_argument("--champion-path", default=str(MODEL_PIPELINE_PATH),
+                    help="Champion to challenge. Anything but the production model is a "
+                         "backtest: evaluated and reported, never promoted.")
     args = ap.parse_args()
 
     warnings.filterwarnings("ignore", category=UserWarning)
