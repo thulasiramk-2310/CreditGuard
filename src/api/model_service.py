@@ -96,6 +96,13 @@ class ModelService:
         # value never seen in training that skews the score badly.
         return df.where(df.notna(), np.nan)
 
+    def missing_share(self, applicant: dict[str, Any]) -> float:
+        """Share of the model's input features absent or null in a request."""
+        if not self._expected_columns:
+            return 0.0
+        present = sum(applicant.get(c) is not None for c in self._expected_columns)
+        return 1.0 - present / len(self._expected_columns)
+
     def _transform(self, X: pd.DataFrame) -> np.ndarray:
         """Apply only the preprocessing steps (clean + columns)."""
         Xt = self.pipeline.named_steps["clean"].transform(X)

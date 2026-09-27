@@ -1,0 +1,50 @@
+# Alert rules for the scoring API. Thresholds follow the training-time
+# baseline: ~15% decline rate on the out-of-time holdout, mean score ~0.03.
+groups:
+  - name: creditguard
+    rules:
+      - alert: ModelNotLoaded
+        expr: creditguard_model_loaded == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "API is running without a model; /predict returns 503."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(creditguard_requests_total{endpoint="/predict",status=~"4..|5.."}[10m]))
+            / clamp_min(sum(rate(creditguard_requests_total{endpoint="/predict"}[10m])), 1e-9) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 5% of /predict requests fail."
+
+      - alert: SlowPredictions
+        expr: histogram_quantile(0.95, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint="/predict"}[10m]))) > 0.5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 /predict latency above 500 ms."
+
+      - alert: DeclineRateShift
+        # Training baseline ~15%. Far outside 5-35% means the population or the
+        # model inputs changed — check drift before trusting decisions.
+        expr: |
+          (sum(rate(creditguard_decisions_total{decision="DECLINE"}[1h]))
+            / clamp_min(sum(rate(creditguard_decisions_total[1h])), 1e-9)) > 0.35
+          or
+          (sum(rate(creditguard_decisions_total{decision="DECLINE"}[1h]))
+            / clamp_min(sum(rate(creditguard_decisions_total[1h])), 1e-9)) < 0.05
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Decline rate outside 5-35% for 30 min — possible drift."
+
+      - alert: MissingFeaturesSpike
+        # Median request missing more than half the model inputs: an upstream
+        # system probably stopped sending fields.
+        expr: histogram_quantile(0.5, sum by (le) (rate(creditguard_missing_feature_share_bucket[30m]))) > 0.5
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Median request is missing over half of the model's features."

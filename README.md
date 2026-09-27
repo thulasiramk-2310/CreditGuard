@@ -257,3 +257,38 @@ Railway service variables:
 
 GitHub settings: secret `RAILWAY_TOKEN`, variable `RAILWAY_SERVICE`, and an
 environment named `production`.
+
+---
+
+## Phase 5 — Monitoring
+
+### Drift reports (Evidently + PSI)
+```bash
+python -m src.monitoring.drift --reference-weeks 0 25 --current-weeks 79 91
+```
+Compares a reference window with a current window of applications and writes
+`reports/drift_<time>.html` (Evidently) and `.json`:
+- **feature drift** on the model's 30 most important features (drift in unused
+  columns is noise); dataset drift when ≥30% of them drift;
+- **score drift**: PSI of predicted default probabilities (<0.10 stable,
+  0.10–0.25 moderate, >0.25 major).
+
+`drift_detected` is true on dataset drift or major score PSI — the trigger for
+Phase 6 retraining.
+
+### Live metrics (Prometheus + Grafana)
+`GET /metrics` exports request rate/latency, the default-probability
+distribution (live score drift), APPROVE/DECLINE counts (decline-rate drift),
+and the share of model features missing per request (data quality).
+
+```bash
+GRAFANA_ADMIN_PASSWORD=<choose one> docker compose up -d --build
+```
+- Grafana `http://localhost:3000` → dashboard **CreditGuard** (provisioned)
+- Prometheus `http://localhost:9090` → alert rules in
+  `monitoring/prometheus/alerts.yml`: model not loaded, error rate >5%, p95
+  latency >500 ms, decline rate outside 5–35%, median request missing >50% of
+  features.
+
+A test keeps the dashboard and alert rules in sync with the metrics the API
+actually exports.

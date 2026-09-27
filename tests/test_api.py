@@ -128,3 +128,28 @@ def test_health_ok_when_model_missing(tmp_path):
         assert health["model_loaded"] is False
         # Predict should refuse cleanly, not crash.
         assert client.post("/predict", json={"applicant": {}}).status_code == 503
+
+
+def test_metrics_endpoint_exposes_request_and_model_metrics(trained_model_path):
+    path, X = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        client.post("/predict", json={"applicant": _json_safe(X.iloc[0].to_dict())})
+        resp = client.get("/metrics")
+    assert resp.status_code == 200
+    body = resp.text
+    for name in ("creditguard_requests_total", "creditguard_request_latency_seconds",
+                 "creditguard_default_probability", "creditguard_decisions_total",
+                 "creditguard_missing_feature_share", "creditguard_model_loaded"):
+        assert name in body
+    assert 'endpoint="/predict",status="200"' in body
+
+
+def test_missing_share_counts_absent_and_null_features(trained_model_path):
+    path, X = trained_model_path
+    service = ModelService(model_path=path)
+    service.load()
+    full = X.iloc[0].to_dict()
+    assert service.missing_share({}) == 1.0
+    half = {k: v for i, (k, v) in enumerate(full.items()) if i % 2 == 0}
+    assert 0.3 < service.missing_share(half) < 0.7
