@@ -1,0 +1,30 @@
+# Scenario for synthetic 2021-2026 application batches (SIMULATION ONLY).
+#
+# Used by src/data/synthetic.py to exercise drift monitoring and the retraining
+# trigger on "future" years. Never used to train or evaluate the production
+# model: rows are real 2020 applications with scenario shifts applied, flagged
+# is_synthetic=true.
+#
+# Values are scenario assumptions anchored to public indicators — verify
+# against the sources before quoting them as facts:
+#   inflation      MoSPI CPI (annual average, approx.)
+#   repo_rate      RBI policy repo rate at year end
+#   default_mult   default rate relative to the 2020-H2 base, reflecting:
+#                  2021 COVID second wave; 2022 recovery; 2023 unsecured
+#                  credit boom; 2024 small-ticket PL delinquency up ~120 bps
+#                  (TransUnion CIBIL); 2025 RBI Nov-2023 risk-weight
+#                  tightening feeding through; 2026 FSR Jun-2026: headline
+#                  NPA low but early (SMA-1) stress rising in unsecured retail.
+#   dpd_stress     multiplier on days-past-due style features (suffix P)
+
+base_weeks: [79, 91]          # 2020-07..2020-10: most recent real window
+rows_per_year: 20000
+seed: 2026
+
+years:
+  2021: {inflation: 0.051, repo_rate: 0.0400, default_mult: 1.30, dpd_stress: 1.25}
+  2022: {inflation: 0.067, repo_rate: 0.0625, default_mult: 1.00, dpd_stress: 1.00}
+  2023: {inflation: 0.054, repo_rate: 0.0650, default_mult: 1.10, dpd_stress: 1.05}
+  2024: {inflation: 0.049, repo_rate: 0.0650, default_mult: 1.35, dpd_stress: 1.30}
+  2025: {inflation: 0.030, repo_rate: 0.0525, default_mult: 1.25, dpd_stress: 1.20}
+  2026: {inflation: 0.030, repo_rate: 0.0525, default_mult: 1.20, dpd_stress: 1.15}

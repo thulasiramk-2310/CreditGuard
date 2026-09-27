@@ -16,6 +16,8 @@ env/
 # --- Data (DVC-tracked; never commit raw/processed data to git) ---
 data/raw/*
 data/processed/*
+# Synthetic batches are derived from license-restricted data: local only.
+data/synthetic/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 # Keep the DVC pointer files, ignore the actual data
