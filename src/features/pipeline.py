@@ -32,16 +32,24 @@ DAYS_EMPLOYED_SENTINEL = 365243
 
 
 def clean_sentinels(df: pd.DataFrame) -> pd.DataFrame:
-    """Replace known Home Credit sentinel values with NaN. Pure & picklable.
+    """Normalize missing values and known sentinels to NaN. Pure & picklable.
 
-    Copies only when there is something to replace — the 2019-2020 feature
-    table is ~3 GB, and an unconditional copy doubles peak memory.
+    - Home Credit's DAYS_EMPLOYED sentinel becomes NaN.
+    - ``None`` in text columns becomes NaN. Missing text arrives as ``None``
+      from polars and from JSON, but as NaN from CSV; the imputer only treats
+      NaN as missing. Normalizing here, inside the pipeline, makes training and
+      serving take the same path whatever the source.
+
+    Uses a shallow copy and replaces only the touched columns — the 2019-2020
+    feature table is ~3 GB, and a deep copy would double peak memory.
     """
+    df = df.copy(deep=False)
     if "DAYS_EMPLOYED" in df.columns:
-        df = df.copy()
         df["DAYS_EMPLOYED"] = df["DAYS_EMPLOYED"].replace(
             DAYS_EMPLOYED_SENTINEL, np.nan
         )
+    for col in df.columns[df.dtypes == object]:
+        df[col] = df[col].where(df[col].notna(), np.nan)
     return df
 
 
@@ -74,7 +82,7 @@ def build_preprocessor(
 ) -> SkPipeline:
     """Build the fit-once / reuse-at-inference feature transformer.
 
-    Steps: sentinel cleaning → (numeric branch) + (categorical: most-frequent
+    Steps: sentinel cleaning → (numeric branch) + (categorical: "MISSING"
     impute + target encode). No SMOTE here.
 
     ``numeric`` picks the numeric branch:
@@ -99,7 +107,9 @@ def build_preprocessor(
 
     categorical_branch = SkPipeline(
         steps=[
-            ("impute", SimpleImputer(strategy="most_frequent")),
+            # Missing is its own category, so the encoder learns its risk
+            # (missing employer/occupation data is itself a signal).
+            ("impute", SimpleImputer(strategy="constant", fill_value="MISSING")),
             # TargetEncoder needs y at fit time; handles unseen categories at
             # inference by falling back to the prior — so output is never NaN.
             ("encode", TargetEncoder(handle_unknown="value", handle_missing="value")),

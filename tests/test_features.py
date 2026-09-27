@@ -117,3 +117,17 @@ def test_training_pipeline_without_smote_has_no_smote_step(train_df):
     numeric, categorical = split_feature_columns(train_df)
     pipe = build_training_pipeline(numeric, categorical, LogisticRegression(), smote=False)
     assert "smote" not in pipe.named_steps
+
+
+def test_none_and_nan_categoricals_transform_identically(train_df):
+    """Missing text as None (polars, JSON) and as NaN (CSV) must encode the same,
+    so a model trained from one source scores the other without skew."""
+    numeric, categorical = split_feature_columns(train_df)
+    X = train_df.drop(columns=[TARGET])
+    X.loc[X.index[:20], "NAME_INCOME_TYPE"] = np.nan
+    pre = build_preprocessor(numeric, categorical)
+    pre.fit(X, train_df[TARGET])
+
+    as_none = X.head(20).astype({"NAME_INCOME_TYPE": object})
+    as_none["NAME_INCOME_TYPE"] = None
+    np.testing.assert_array_equal(pre.transform(X.head(20)), pre.transform(as_none))
