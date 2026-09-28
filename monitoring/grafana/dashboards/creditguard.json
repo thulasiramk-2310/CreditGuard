@@ -89,7 +89,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(creditguard_decisions_total{decision=\"DECLINE\"}[1h])) / clamp_min(sum(rate(creditguard_decisions_total[1h])), 1e-9)",
+          "expr": "(sum(rate(creditguard_decisions_total{decision=\"DECLINE\"}[1h])) or vector(0)) / clamp_min(sum(rate(creditguard_decisions_total[1h])), 1e-9)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -184,7 +184,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=\"/predict\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=~\"/predict.*\"}[5m])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -193,7 +193,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=\"/predict\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=~\"/predict.*\"}[5m])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -202,7 +202,7 @@
         },
         {
           "refId": "C",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=\"/predict\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(creditguard_request_latency_seconds_bucket{endpoint=~\"/predict.*\"}[5m])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -359,7 +359,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(creditguard_requests_total{endpoint=\"/predict\",status=~\"4..|5..\"}[5m])) / clamp_min(sum(rate(creditguard_requests_total{endpoint=\"/predict\"}[5m])), 1e-9)",
+          "expr": "(sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\",status=~\"4..|5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\"}[5m])), 1e-9)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
