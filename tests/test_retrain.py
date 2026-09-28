@@ -1,5 +1,5 @@
 """Champion/challenger promotion rule."""
-from src.pipelines.retrain import AUC_FLOOR, should_promote
+from src.pipelines.promotion import AUC_FLOOR, should_promote
 
 
 def m(auc, stab):

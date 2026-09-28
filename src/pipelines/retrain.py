@@ -50,10 +50,10 @@ from src.models.metrics import compute_metrics, gini_stability, select_threshold
 from src.models.train import cv_oof_proba, make_estimator
 from src.models.train_crms import DATASET, load_weeks, pipe_kw, to_xy
 from src.monitoring.drift import check_drift
+from src.pipelines.promotion import should_promote
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 ARCHIVE_DIR = MODELS_DIR / "archive"
-AUC_FLOOR = 0.70
 
 
 def evaluate(pipe, X: pd.DataFrame, y: pd.Series, week: pd.Series, threshold: float) -> dict:
@@ -61,18 +61,6 @@ def evaluate(pipe, X: pd.DataFrame, y: pd.Series, week: pd.Series, threshold: fl
     m = compute_metrics(y, proba, threshold=threshold)
     m.update(gini_stability(week, y, proba))
     return m
-
-
-def should_promote(champ: dict, chall: dict, min_gain: float, stability_tol: float) -> tuple[bool, str]:
-    gain = chall["auc"] - champ["auc"]
-    if chall["auc"] < AUC_FLOOR:
-        return False, f"challenger AUC {chall['auc']:.4f} below floor {AUC_FLOOR}"
-    if gain < min_gain:
-        return False, f"AUC gain {gain:+.4f} below required {min_gain:+.4f}"
-    if chall["gini_stability"] < champ["gini_stability"] - stability_tol:
-        return False, (f"stability dropped {champ['gini_stability']:.4f} -> "
-                       f"{chall['gini_stability']:.4f}")
-    return True, f"AUC {champ['auc']:.4f} -> {chall['auc']:.4f} ({gain:+.4f})"
 
 
 def promote(pipe, meta: dict, input_example: pd.DataFrame, register: bool) -> str | None:
