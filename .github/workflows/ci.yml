@@ -28,8 +28,26 @@ jobs:
       # Hermetic suite: synthetic fixtures, no dataset or trained model needed.
       - run: pytest
 
-  docker:
+  train:
+    # Train 3 models on synthetic data, compare them in MLflow and register the
+    # best: proves the training + registry path on every push. The production
+    # model is trained offline on the licensed data (deploy/model.lock.json).
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-serve.txt
+      - run: pip install -r requirements-dev.txt mlflow==3.14.0 optuna==4.9.0
+      - run: python scripts/ci_train.py
+
+  docker:
+    needs: train
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -188,6 +188,13 @@
     <div class="card"><h3>Overfitting check</h3><div id="overfit"></div></div>
     <div class="card"><h3>At the decision threshold (unseen months)</h3><div id="thrTable"></div></div>
   </div>
+  <h3 style="margin-top:24px">Business impact on the unseen months</h3>
+  <p class="lead" id="bizLead"></p>
+  <div class="grid g4" id="bizKpis"></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Expected credit loss</h3><div class="chart"><canvas id="bizChart"></canvas></div></div>
+    <div class="card"><h3>Loan book, model vs approve-everyone</h3><div id="bizTable"></div></div>
+  </div>
 </section>
 
 <!-- ================= DRIFT ================= -->
@@ -198,6 +205,7 @@
   <div class="card" style="margin-top:16px"><h3>Drift reports (reference → current)</h3><div id="driftTable"></div>
     <p class="note">Feature drift: Evidently on the model's 30 most important features; dataset drift when ≥30% drift. Score drift: PSI of predicted probabilities (&lt;0.10 stable, 0.10–0.25 moderate, &gt;0.25 major).</p></div>
   <div class="card" style="margin-top:16px"><h3>Live traffic on this deployment</h3><div class="grid g4" id="live"></div>
+    <div class="grid g4" id="liveOps" style="margin-top:12px"></div>
     <p class="note">Read from this service's own <a href="/metrics">/metrics</a> endpoint — the same numbers Prometheus scrapes.</p></div>
 </section>
 
@@ -449,6 +457,24 @@ function renderModel() {
   $("#thrTable").innerHTML = table([["Metric", 0], ["Value", 1]], [["Precision (declines that really default)", pct(h.precision)],
     ["Recall (defaulters caught)", pct(h.recall)], ["F1", num(h.f1)], ["Average precision", num(h.average_precision)]])
     + `<p class="note">Default rate is ~2–3%, so accuracy is misleading; AUC and recall are the honest measures.</p>`;
+  renderBusiness();
+}
+
+function renderBusiness() {
+  const k = D.business; if (!k) return;
+  const a = k.assumptions, M = (v) => (v / 1e6).toFixed(1) + "M";
+  $("#bizLead").innerHTML = `The tuned rule applied to ${k.applications.toLocaleString()} applications from ${k.holdout_period}, by a model fit only on earlier months, compared with approving everyone. Assumptions: loss given default ${pct(a.lgd, 0)} of the loan (Basel foundation-IRB, unsecured), lifetime margin ${pct(a.margin, 0)} on a good loan. Amounts in the dataset's anonymised currency units.`;
+  $("#bizKpis").innerHTML = kpi(pct(k.loss_avoided_share), "credit loss avoided") + kpi(pct(k.approval_rate), "approval rate")
+    + kpi(`${pct(k.default_rate_all)} → ${pct(k.default_rate_approved)}`, "default rate: all → approved book") + kpi(Math.round(k.net_benefit_per_1000_apps / 1000) + "k", "net benefit per 1,000 applications");
+  chart("bizChart", { type: "bar", data: { labels: ["Approve everyone", "CreditGuard rule"],
+      datasets: [{ label: "Expected credit loss", data: [k.expected_loss_approve_all, k.expected_loss_model], backgroundColor: [css("--muted"), css("--accent")] },
+        { label: "Margin forgone on declined good customers", data: [0, k.margin_forgone], backgroundColor: css("--warn") }] },
+    options: { maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: (v) => M(v) } } } } });
+  $("#bizTable").innerHTML = table([["KPI", 0], ["Value", 1]], [
+    ["Defaulters declined (caught)", pct(k.defaults_caught)], ["Good customers wrongly declined", pct(k.good_customers_declined)],
+    ["Expected loss, approve everyone", M(k.expected_loss_approve_all)], ["Expected loss, CreditGuard", M(k.expected_loss_model)],
+    ["Margin forgone", M(k.margin_forgone)], ["<b>Net benefit</b>", `<b>${M(k.net_benefit)}</b>`], ["Accuracy (for reference)", pct(k.accuracy)]])
+    + `<p class="note">Loss avoided (${pct(k.loss_avoided_share)}) beats recall (${pct(k.defaults_caught)}): the model catches the larger defaulted loans more often.</p>`;
 }
 
 function renderDrift() {
@@ -472,6 +498,13 @@ async function loadLive() {
     const n = get(/^creditguard_default_probability_count/), sum = get(/^creditguard_default_probability_sum/);
     $("#live").innerHTML = kpi(approve + decline, "applicants scored since last deploy") + kpi(approve, "APPROVE")
       + kpi(decline, "DECLINE") + kpi(n ? pct(sum / n) : "–", "mean predicted default risk");
+    const ln = get(/^creditguard_request_latency_seconds_count\{endpoint="\/predict[^"]*"\}/),
+      ls = get(/^creditguard_request_latency_seconds_sum\{endpoint="\/predict[^"]*"\}/);
+    const reqs = get(/^creditguard_requests_total\{/), errs = get(/^creditguard_requests_total\{.*status="5\d\d"\}/);
+    const mem = get(/^process_resident_memory_bytes /), cpu = get(/^process_cpu_seconds_total /);
+    $("#liveOps").innerHTML = kpi(ln ? (ls / ln * 1000).toFixed(0) + " ms" : "–", "mean scoring latency")
+      + kpi(reqs, "HTTP requests served") + kpi(errs, "server errors (5xx)")
+      + kpi(mem ? (mem / 1048576).toFixed(0) + " MB" : "–", `memory in use · ${cpu.toFixed(0)} CPU-s used`);
   } catch { $("#live").innerHTML = '<p class="note">Metrics unavailable.</p>'; }
 }
 

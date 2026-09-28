@@ -47,6 +47,27 @@ Trained on 2019-01 → 2020-07-06; tested on **2020-07-07 → 2020-10-05**
 | Decision threshold | 0.121 (max F1 on out-of-fold predictions) |
 | At threshold | precision 0.206, recall 0.326, F1 0.252 |
 
+### Business KPIs (`python -m src.models.business`)
+Same holdout, same threshold, model fit on the train period only (it
+reproduces the holdout AUC 0.8683). Compared with approving everyone.
+Assumptions: loss given default 45% of the loan (Basel foundation-IRB,
+senior unsecured), lifetime margin 8% on a good loan; amounts are the
+dataset's anonymised currency units.
+
+| KPI | Value |
+|---|---|
+| Approval rate | 96.7% |
+| Default rate, all → approved book | 2.11% → 1.47% |
+| Defaulters declined | 32.6% |
+| Good customers wrongly declined | 2.7% |
+| Expected credit loss, approve all → model | 91.4M → 56.4M (**38.3% avoided**) |
+| Margin forgone on declined good customers | 21.1M |
+| **Net benefit** | **13.9M** (≈97k per 1,000 applications) |
+| Accuracy (reference only; 2% default rate) | 95.9% |
+
+Loss avoided (38%) is above recall (33%): the model catches larger defaulted
+loans more often than small ones.
+
 ### Overfitting check
 | AUC | |
 |---|---|

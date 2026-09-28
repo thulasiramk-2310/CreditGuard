@@ -9,7 +9,11 @@ champion/challenger retraining.
 
 **Production model:** LightGBM on Home Credit's 2019–2020 data (1.53M loan
 decisions) — **AUC 0.868 on unseen future months**, train/unseen gap 0.017.
-Full results for review: [`docs/RESULTS.md`](docs/RESULTS.md).
+**Business impact** on those months: 38% of expected credit loss avoided at a
+96.7% approval rate (default rate in the approved book 2.1% → 1.5%).
+Full results for review: [`docs/RESULTS.md`](docs/RESULTS.md); how the project
+maps to the assignment brief and interview questions:
+[`docs/BRIEF.md`](docs/BRIEF.md).
 
 **Live API:** https://creditguard-production-0556.up.railway.app — interactive docs at
 [`/docs`](https://creditguard-production-0556.up.railway.app/docs), health at `/health`,
@@ -292,9 +296,15 @@ python -m src.models.train_crms
 
 1. **test** — installs `requirements-dev.txt` (serving stack + test tools) and
    runs the hermetic pytest suite (synthetic fixtures; no data, no model).
-2. **docker** — builds the image without a model and checks that the container
+2. **train** — `scripts/ci_train.py`: validates a synthetic Home-Credit-shaped
+   dataset, trains logistic regression, random forest and LightGBM with
+   leakage-safe CV, compares them in MLflow, registers the best and checks the
+   registered model reloads with identical predictions; fails below AUC 0.70.
+   The production model itself is trained offline on the licensed data and
+   shipped through the pinned release below.
+3. **docker** — builds the image without a model and checks that the container
    starts, `/health` answers, and `/predict` refuses cleanly with 503.
-3. **deploy** (push to `main` only) — `railway up` with the `RAILWAY_TOKEN`
+4. **deploy** (push to `main` only) — `railway up` with the `RAILWAY_TOKEN`
    secret; skipped when the secret is not set.
 
 ### Shipping the model

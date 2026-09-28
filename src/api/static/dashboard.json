@@ -169,6 +169,28 @@
    "logreg": 0.8076
   }
  },
+ "business": {
+  "applications": 142952,
+  "assumptions": {
+   "lgd": 0.45,
+   "margin": 0.08,
+   "threshold": 0.12120793898529805
+  },
+  "accuracy": 0.9591890984386368,
+  "approval_rate": 0.9665482119872405,
+  "default_rate_all": 0.021125972354356707,
+  "default_rate_approved": 0.014735470796844468,
+  "defaults_caught": 0.3258278145695364,
+  "good_customers_declined": 0.02714175456650373,
+  "expected_loss_approve_all": 91364963.53095703,
+  "expected_loss_model": 56368200.13000488,
+  "loss_avoided": 34996763.400952145,
+  "loss_avoided_share": 0.38304358748082085,
+  "margin_forgone": 21130718.129335936,
+  "net_benefit": 13866045.27161621,
+  "net_benefit_per_1000_apps": 96997.91028888164,
+  "holdout_period": "2020-07-07..2020-10-05"
+ },
  "drift": [
   {
    "reference": "2019-01-01 .. 2019-06-25",

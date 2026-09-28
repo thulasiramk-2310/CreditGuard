@@ -97,6 +97,7 @@ def main() -> None:
             "overfit": meta.get("overfit_check"), "auc_by_month": meta.get("holdout_auc_by_month"),
             "baselines_cv_auc": baselines(),
         },
+        "business": load(REPORTS / "business_kpis.json"),
         "drift": drift_summaries(week_start),
         "backtest": backtest and {
             "decision": backtest["decision"],
