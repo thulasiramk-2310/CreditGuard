@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # CreditGuard-MLOps scoring API
 #
 # Local build (uses models/model_pipeline.joblib + model_meta.json if present):
@@ -10,7 +9,7 @@
 #   docker build --build-arg MODEL_URL=https://.../model_pipeline.joblib \
 #                --build-arg MODEL_SHA256=<sha256> \
 #                --build-arg MODEL_META_URL=https://.../model_meta.json -t creditguard-api .
-# For a private repo add a read-only token as a build secret (see below).
+# (Private repo: CI stages the model instead - see deploy/ and ci.yml.)
 # The joblib file is a pickle — loading an unverified one can run arbitrary
 # code — so a URL without a matching MODEL_SHA256 fails the build.
 #
@@ -51,11 +50,9 @@ COPY models/ models/
 ARG MODEL_URL=""
 ARG MODEL_SHA256=""
 ARG MODEL_META_URL=""
-# A token for private release assets comes in as a build secret, never an ARG:
-# ARG values are recorded in the image history, secrets are not.
-#   docker build --secret id=MODEL_TOKEN,env=MODEL_TOKEN ...
-RUN --mount=type=secret,id=MODEL_TOKEN,env=MODEL_TOKEN,required=false \
-    python scripts/fetch_model.py
+# Installs the CI-staged model (deploy/) or a MODEL_URL download, both
+# checksum-verified; otherwise keeps models/ from the build context.
+RUN python scripts/fetch_model.py
 
 RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser

@@ -274,24 +274,22 @@ python -m src.models.train_crms
    secret; skipped when the secret is not set.
 
 ### Shipping the model
-The model is not in git. Publish it as a GitHub Release, and Railway downloads
-and **verifies it by SHA-256** at build time (`scripts/fetch_model.py`; a
-pickle from an unverified source can run arbitrary code):
+The model is not in git. Publish it as a GitHub Release; this also writes
+`deploy/model.lock.json` (release tag + SHA-256):
 ```bash
 gh auth login
-python scripts/publish_model.py          # prints the variables below
+python scripts/publish_model.py
+git add deploy/model.lock.json && git commit -m "deploy: model <tag>" && git push
 ```
-Railway service variables:
+On push, the CI deploy job downloads exactly that release with the workflow's
+own token, **verifies the SHA-256**, stages it in `deploy/`, and runs
+`railway up`; `scripts/fetch_model.py` re-verifies it inside the image build
+(a pickle from an unverified source can run arbitrary code). No Railway
+variables or extra tokens are needed.
 
-| Variable | Value |
-|---|---|
-| `MODEL_URL` | asset URL of `model_pipeline.joblib` |
-| `MODEL_SHA256` | its checksum (build fails on mismatch) |
-| `MODEL_META_URL` | asset URL of `model_meta.json` (tuned threshold) |
-| `MODEL_TOKEN` | private repo only: fine-grained token, Contents read-only — passed as a Docker **build secret**, never a build arg |
-
-GitHub settings: secret `RAILWAY_TOKEN`, variable `RAILWAY_SERVICE`, and an
-environment named `production`.
+GitHub settings: secret `RAILWAY_TOKEN` (a Railway **project** token), variable
+`RAILWAY_SERVICE` (the service name, e.g. `CreditGuard`), and an environment
+named `production`.
 
 ---
 

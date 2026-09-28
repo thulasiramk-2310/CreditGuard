@@ -76,7 +76,8 @@ def main() -> int:
     print(f"  MODEL_SHA256={sha}")
     print(f"  MODEL_META_URL={urls[META.name]}")
     if private:
-        print("  + build secret MODEL_TOKEN (fine-grained token, Contents read-only)")
+        print("  (private repo: MODEL_URL needs MODEL_TOKEN in the build environment -")
+        print("   prefer the CI path, which needs no extra token)")
     return 0
 
 
