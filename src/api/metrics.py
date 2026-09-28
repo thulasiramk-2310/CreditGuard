@@ -33,7 +33,7 @@ THRESHOLD = Gauge("creditguard_decision_threshold", "Active decision threshold."
 
 # Only these paths get their own label; anything else is grouped, so random
 # URLs cannot blow up label cardinality.
-KNOWN_ENDPOINTS = {"/health", "/predict", "/metrics"}
+KNOWN_ENDPOINTS = {"/", "/health", "/predict", "/predict/simple", "/metrics", "/dashboard"}
 
 
 def endpoint_label(path: str) -> str:

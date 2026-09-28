@@ -153,3 +153,37 @@ def test_missing_share_counts_absent_and_null_features(trained_model_path):
     assert service.missing_share({}) == 1.0
     half = {k: v for i, (k, v) in enumerate(full.items()) if i % 2 == 0}
     assert 0.3 < service.missing_share(half) < 0.7
+
+
+def test_simple_form_maps_to_model_features():
+    from src.api.simple import SimpleApplicant, to_features
+
+    f = to_features(SimpleApplicant(age_years=40, loan_amount=30000, monthly_instalment=2500,
+                                    n_instalments=12, avg_days_late=10, months_since_rejection=2))
+    assert f["birth_259D_min"] == pytest.approx(-40 * 365.25)
+    assert f["pmts_dpd_303P_mean"] == 10 and f["maxdpdtolerance_577P_mean"] == 20
+    assert f["lastrejectdate_50D"] < 0
+    assert "residualamount_856A_mean" not in f  # left empty -> treated as no record
+
+
+def test_predict_simple_scores_and_validates(trained_model_path):
+    path, _ = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        ok = client.post("/predict/simple", json={"age_years": 40, "loan_amount": 30000,
+                                                  "monthly_instalment": 2500, "n_instalments": 12})
+        assert ok.status_code == 200 and ok.json()["decision"] in {"APPROVE", "DECLINE"}
+        bad = client.post("/predict/simple", json={"age_years": 12, "loan_amount": 1,
+                                                   "monthly_instalment": 1, "n_instalments": 12})
+        assert bad.status_code == 422
+
+
+def test_ui_pages_served(trained_model_path):
+    path, _ = trained_model_path
+    appmod.service.model_path = path
+    with TestClient(appmod.app) as client:
+        root = client.get("/")
+        assert root.status_code == 200 and "CreditGuard" in root.text
+        assert client.get("/predict").status_code == 200  # browser GET gets guidance, not 405
+        assert isinstance(client.get("/dashboard").json(), dict)
+        assert client.get("/feature-labels").json()["annuity_780A"] == "Monthly instalment"

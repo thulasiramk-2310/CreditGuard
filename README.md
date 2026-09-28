@@ -25,6 +25,26 @@ Prometheus metrics at `/metrics`. Deployed by CI on every push to `main`.
 | 5 Monitoring — drift (Evidently + PSI), Prometheus, Grafana, alerts, fairness audit | done |
 | 6 Retraining — drift-triggered, promote only on AUC gain; backtested on COVID-2020 | done |
 
+## Demo UI
+
+Open the service root — https://creditguard-production-0556.up.railway.app — for a
+web UI served by the API itself (`src/api/static/index.html`):
+
+| Tab | Shows |
+|---|---|
+| Score an applicant | plain-language form + example profiles → probability, APPROVE/DECLINE, SHAP reasons, live what-if chart |
+| How it works | pipeline diagram + animated replay of the MLOps loop on real results |
+| Model | AUC on unseen months, overfitting check, baseline comparison |
+| Data & drift | monthly volumes/default rates (COVID shift), drift reports, live traffic |
+| Retraining | champion vs challenger backtest and promotion gates |
+| 2021–2026 simulation | scenario years replayed through monitoring |
+| Fairness | audit by sex and age band |
+
+The form maps to the model's most important features (`src/api/simple.py`,
+`POST /predict/simple`); the dashboards read `src/api/static/dashboard.json`,
+built from aggregate reports by `python scripts/build_dashboard.py` (no
+applicant rows — the data license forbids redistribution).
+
 ## Quick start
 
 ```bash
