@@ -59,3 +59,5 @@ cread.txt
 !src/api/static/*.html
 # Browser-automation screenshots
 .playwright-mcp/
+# Recorded walkthrough videos
+demo/
