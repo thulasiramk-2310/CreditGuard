@@ -107,6 +107,10 @@ def walkthrough(page: Page, url: str) -> None:
     say(page, "AUC 0.868 on unseen months. Overfitting gap only +0.017 (limit 0.05) - it generalises, it doesn't memorise.", 6)
     scroll_to(page, "#baseChart")
     say(page, "LightGBM beat logistic regression and XGBoost in cross-validation; AUC holds steady month by month.", 5)
+    scroll_to(page, "#bizKpis")
+    say(page, "Business impact on unseen months: 38% of expected credit loss avoided while still approving 96.7% of applicants.", 6)
+    scroll_to(page, "#bizChart")
+    say(page, "Versus approving everyone: loss avoided minus margin lost on declined good customers = 13.9M net benefit.", 6)
 
     # --- Data & drift --------------------------------------------------------------
     tab(page, "drift")
@@ -114,7 +118,7 @@ def walkthrough(page: Page, url: str) -> None:
     scroll_to(page, "#driftTable")
     say(page, "Evidently feature drift + PSI score drift catch it - both reports trigger retraining.", 5)
     scroll_to(page, "#live")
-    say(page, "Live traffic from this deployment's own Prometheus metrics - the same numbers Grafana dashboards read.", 5)
+    say(page, "Live from this deployment's Prometheus metrics: throughput, latency, errors, memory and CPU - what Grafana plots.", 6)
 
     # --- Retraining ----------------------------------------------------------------
     tab(page, "retrain")
@@ -136,7 +140,7 @@ def walkthrough(page: Page, url: str) -> None:
 
     top(page)
     page.click('button[data-tab="score"]')
-    say(page, "Versioned with DVC + MLflow, tested in CI (63 tests), deployed by GitHub Actions, monitored and self-retraining.", 6)
+    say(page, "Versioned with DVC + MLflow, trained + tested in CI (65 tests), deployed by GitHub Actions, monitored and self-retraining.", 6)
     say(page, "CreditGuard MLOps - thank you.", 3)
     say(page, "", 0.5)
 
