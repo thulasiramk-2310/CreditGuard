@@ -48,3 +48,7 @@ CLAUDE.md
 # --- OS ---
 .DS_Store
 Thumbs.db
+
+# Local credential files: never commit, upload or build
+cread.txt
+*cred*.txt
