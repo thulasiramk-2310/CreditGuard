@@ -83,4 +83,6 @@ jobs:
         if: env.RAILWAY_TOKEN != ''
         run: |
           npm install -g @railway/cli
+          # Show the project's services, so RAILWAY_SERVICE can be set from the log.
+          railway status --json | jq -r '.services.edges[].node.name' | sed 's/^/service: /' || true
           railway up --ci ${RAILWAY_SERVICE:+--service "$RAILWAY_SERVICE"}
