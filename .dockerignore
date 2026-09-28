@@ -28,3 +28,5 @@ models/*
 # Local credential files
 cread.txt
 *cred*.txt
+.env
+.env.*
