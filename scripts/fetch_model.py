@@ -7,19 +7,24 @@ Reads build args from the environment:
   MODEL_TOKEN     bearer token for private GitHub release assets (optional);
                   use the API asset URLs printed by scripts/publish_model.py
 
-No MODEL_URL: does nothing (local builds copy models/ instead).
+No MODEL_URL: if CI staged a model in deploy/ (see .github/workflows/ci.yml),
+verify it against deploy/model.lock.json and install it; otherwise do nothing
+(local builds copy models/ instead).
 A checksum mismatch or a URL without a checksum fails the build: the file is a
 pickle, and unpickling an unverified file can run arbitrary code.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sys
 import urllib.request
 from pathlib import Path
 
-MODELS = Path(__file__).resolve().parents[1] / "models"
+ROOT = Path(__file__).resolve().parents[1]
+MODELS = ROOT / "models"
+DEPLOY = ROOT / "deploy"
 
 
 class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
@@ -44,11 +49,32 @@ def download(url: str) -> bytes:
         return resp.read()
 
 
+def install_staged() -> int:
+    """Install a model CI placed in deploy/, verified against the lock file."""
+    staged = DEPLOY / "model_pipeline.bin"
+    if not staged.exists():
+        print("fetch_model: no MODEL_URL and no staged model, using models/ from the build context")
+        return 0
+    lock = json.loads((DEPLOY / "model.lock.json").read_text())
+    data = staged.read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != lock["sha256"]:
+        print(f"fetch_model: staged model checksum {actual} != lock {lock['sha256']}",
+              file=sys.stderr)
+        return 1
+    MODELS.mkdir(exist_ok=True)
+    (MODELS / "model_pipeline.joblib").write_bytes(data)
+    meta = DEPLOY / "model_meta.json"
+    if meta.exists():
+        (MODELS / "model_meta.json").write_bytes(meta.read_bytes())
+    print(f"fetch_model: staged model {lock['release_tag']} verified and installed")
+    return 0
+
+
 def main() -> int:
     url = os.environ.get("MODEL_URL", "").strip()
     if not url:
-        print("fetch_model: MODEL_URL not set, using models/ from the build context")
-        return 0
+        return install_staged()
     expected = os.environ.get("MODEL_SHA256", "").strip().lower()
     if not expected:
         print("fetch_model: MODEL_URL given without MODEL_SHA256 — refusing to load "

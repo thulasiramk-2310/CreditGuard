@@ -1,0 +1,7 @@
+{
+  "release_tag": "model-20260928-1640",
+  "sha256": "b4340abd12361f9ac5161bb284817c68a33a6a96192cab240d8cb66a689009ba",
+  "model_type": "lgbm",
+  "dataset": "home-credit-crms-2019-2020",
+  "holdout_auc": 0.8682767557108628
+}

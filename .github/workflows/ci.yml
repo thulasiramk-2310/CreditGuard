@@ -64,10 +64,23 @@ jobs:
       - name: Skip when Railway is not configured
         if: env.RAILWAY_TOKEN == ''
         run: echo "RAILWAY_TOKEN secret not set - skipping deploy"
+      - name: Stage the locked model
+        # deploy/model.lock.json pins a model release + SHA-256 (written by
+        # scripts/publish_model.py). Download it with the workflow's own token,
+        # verify it, and stage it so `railway up` uploads it with the code.
+        # Staged as .bin because *.joblib is gitignored, which `railway up` honours.
+        if: env.RAILWAY_TOKEN != '' && hashFiles('deploy/model.lock.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python3 -c "import json; print(json.load(open('deploy/model.lock.json'))['release_tag'])")
+          sha=$(python3 -c "import json; print(json.load(open('deploy/model.lock.json'))['sha256'])")
+          gh release download "$tag" -p model_pipeline.joblib -p model_meta.json -D /tmp/model
+          echo "$sha  /tmp/model/model_pipeline.joblib" | sha256sum -c -
+          cp /tmp/model/model_pipeline.joblib deploy/model_pipeline.bin
+          cp /tmp/model/model_meta.json deploy/model_meta.json
       - name: Deploy to Railway
         if: env.RAILWAY_TOKEN != ''
-        # Railway builds the Dockerfile; the model comes from the MODEL_URL /
-        # MODEL_SHA256 / MODEL_META_URL service variables (see README).
         run: |
           npm install -g @railway/cli
-          railway up --ci --service "$RAILWAY_SERVICE"
+          railway up --ci ${RAILWAY_SERVICE:+--service "$RAILWAY_SERVICE"}

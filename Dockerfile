@@ -43,6 +43,8 @@ RUN pip install -r requirements-serve.txt
 
 COPY src/ src/
 COPY scripts/fetch_model.py scripts/fetch_model.py
+# Model lock file, plus the verified model CI stages here before `railway up`.
+COPY deploy/ deploy/
 # Local artifacts, if any (.dockerignore keeps only the serving files).
 COPY models/ models/
 

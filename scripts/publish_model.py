@@ -1,9 +1,11 @@
 """Publish the trained model as a GitHub Release for deployment.
 
 Uploads models/model_pipeline.joblib and models/model_meta.json to a release
-tagged ``model-<YYYYMMDD-HHMM>`` using the GitHub CLI, then prints the three
-Railway service variables the Docker build needs (MODEL_URL, MODEL_SHA256,
-MODEL_META_URL).
+tagged ``model-<YYYYMMDD-HHMM>`` using the GitHub CLI, and writes
+``deploy/model.lock.json`` (release tag + SHA-256). Commit the lock file: CI
+downloads exactly that release, verifies the checksum and ships the model with
+the Railway deploy. (It also prints MODEL_URL/MODEL_SHA256/MODEL_META_URL for
+building an image by hand.)
 
 The model is trained on data whose license forbids redistribution. The model
 file itself is not the data, but keep the repository private if in doubt.
@@ -25,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "models" / "model_pipeline.joblib"
 META = ROOT / "models" / "model_meta.json"
+LOCK = ROOT / "deploy" / "model.lock.json"
 
 
 def gh(*args: str) -> str:
@@ -52,12 +55,28 @@ def main() -> int:
         return 0
 
     gh("release", "create", tag, str(MODEL), str(META), "--title", tag, "--notes", notes)
+    LOCK.parent.mkdir(exist_ok=True)
+    LOCK.write_text(json.dumps({"release_tag": tag, "sha256": sha,
+                                "model_type": meta.get("model_type"),
+                                "dataset": meta.get("dataset"),
+                                "holdout_auc": auc}, indent=2) + "\n")
+    print(f"wrote {LOCK.relative_to(ROOT)} - commit it to deploy this model")
     repo = gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner")
-    base = f"https://github.com/{repo}/releases/download/{tag}"
-    print("\nSet these Railway service variables, then redeploy:")
-    print(f"  MODEL_URL={base}/{MODEL.name}")
+    private = gh("repo", "view", "--json", "visibility", "-q", ".visibility") == "PRIVATE"
+    if private:
+        # Private assets are only reachable through the API with a token.
+        assets = json.loads(gh("api", f"repos/{repo}/releases/tags/{tag}"))["assets"]
+        urls = {a["name"]: a["url"] for a in assets}
+    else:
+        base = f"https://github.com/{repo}/releases/download/{tag}"
+        urls = {p.name: f"{base}/{p.name}" for p in (MODEL, META)}
+    print("\nCI deploy: commit the lock file and push - nothing else needed.")
+    print("Manual image build instead: pass these build args")
+    print(f"  MODEL_URL={urls[MODEL.name]}")
     print(f"  MODEL_SHA256={sha}")
-    print(f"  MODEL_META_URL={base}/{META.name}")
+    print(f"  MODEL_META_URL={urls[META.name]}")
+    if private:
+        print("  + build secret MODEL_TOKEN (fine-grained token, Contents read-only)")
     return 0
 
 
