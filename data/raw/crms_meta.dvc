@@ -1,0 +1,6 @@
+outs:
+- md5: 7a9a8f4cb96ce8406451813d883fcc62.dir
+  size: 34047
+  nfiles: 1
+  hash: md5
+  path: crms_meta
