@@ -89,3 +89,6 @@ jobs:
           # Public URL(s) of the service, if a domain has been generated in Railway.
           jq -r '.. | .domain? // empty' /tmp/status.json | sort -u | sed 's|^|url: https://|' || true
           railway up --ci ${RAILWAY_SERVICE:+--service "$RAILWAY_SERVICE"}
+          # Ensure a public *.up.railway.app URL exists (prints the existing one
+          # if already generated).
+          railway domain ${RAILWAY_SERVICE:+--service "$RAILWAY_SERVICE"} || true
