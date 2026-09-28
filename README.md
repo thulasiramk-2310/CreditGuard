@@ -1,22 +1,57 @@
 # CreditGuard-MLOps
 
-Production-grade loan default prediction pipeline on the **Home Credit Default Risk** dataset, with a full MLOps lifecycle: versioned data (DVC), tracked experiments (MLflow), CI/CD to Railway, drift monitoring (Evidently), and automated retraining.
+Loan-default risk service with a full MLOps lifecycle. A lender sends an
+application; the API returns the probability of default, an APPROVE/DECLINE
+decision and the top reasons (SHAP). Around it: versioned data (DVC), tracked
+experiments and a model registry (MLflow), CI/CD (GitHub Actions → Railway),
+drift monitoring (Evidently, Prometheus, Grafana) and drift-triggered
+champion/challenger retraining.
 
-See [`CLAUDE.md`](./CLAUDE.md) for the phase plan, conventions, and current status.
+**Production model:** LightGBM on Home Credit's 2019–2020 data (1.53M loan
+decisions) — **AUC 0.868 on unseen future months**, train/unseen gap 0.017.
+Full results for review: [`docs/RESULTS.md`](docs/RESULTS.md).
+
+| Phase | Status |
+|---|---|
+| 0 Setup — repo, env, DVC, MLflow | done |
+| 1 Data layer — validation, feature pipeline | done |
+| 2 Training — baselines, Optuna, out-of-time validation, MLflow registry | done |
+| 3 Serving — FastAPI `/predict` `/health` `/metrics`, Docker | done |
+| 4 CI/CD — tests → image check → Railway, verified model download | done |
+| 5 Monitoring — drift (Evidently + PSI), Prometheus, Grafana, alerts, fairness audit | done |
+| 6 Retraining — drift-triggered, promote only on AUC gain; backtested on COVID-2020 | done |
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+pytest                                   # 58 hermetic tests, no data needed
+python -m src.features.crms_build        # features from data/raw/crms (see below)
+python -m src.models.train_crms          # train, out-of-time eval, register
+uvicorn src.api.app:app                  # serve on :8000
+GRAFANA_ADMIN_PASSWORD=<pick> docker compose up -d --build   # API + Prometheus + Grafana
+```
 
 ## Repo layout
 
 ```
-src/data/       loading (load.py) + schema validation (validate.py)
-src/features/   reusable sklearn/imblearn pipeline (pipeline.py, build_features.py)
-src/models/     training scripts (Phase 2)
-src/api/        FastAPI serving app (Phase 3)
-notebooks/      EDA only — no production logic
-tests/          pytest suite (runs offline on synthetic data)
-data/raw/       DVC-tracked, gitignored raw CSVs
-data/processed/ DVC-tracked processed datasets
-models/         MLflow artifacts + fitted feature pipeline (gitignored)
+src/data/        loading, schema validation, synthetic scenario years (simulation only)
+src/features/    feature pipelines: 2018 tables (pipeline.py) and 2019-2020 builder (crms_build.py)
+src/models/      training (train_crms.py = production), metrics, threshold calibration
+src/api/         FastAPI app, model service, Prometheus metrics
+src/monitoring/  drift (Evidently + PSI), fairness audit
+src/pipelines/   retraining loop, promotion rule, backtest, scenario replay
+config/          feature specs, RBI scenario assumptions
+monitoring/      Prometheus config + alert rules, Grafana dashboard
+scripts/         model publish / verified fetch for deployment
+tests/           pytest suite (synthetic fixtures)
+docs/            RESULTS.md — results for review
+data/, models/   DVC-tracked / gitignored — never committed
 ```
+
+The sections below document each phase in order. Phases 0–1 describe the
+original 2018 Home Credit data; the production path is in
+"Production data — Home Credit 2019–2020".
 
 ## Environment setup
 
