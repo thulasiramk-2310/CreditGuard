@@ -11,6 +11,10 @@ champion/challenger retraining.
 decisions) — **AUC 0.868 on unseen future months**, train/unseen gap 0.017.
 Full results for review: [`docs/RESULTS.md`](docs/RESULTS.md).
 
+**Live API:** https://creditguard-production-0556.up.railway.app — interactive docs at
+[`/docs`](https://creditguard-production-0556.up.railway.app/docs), health at `/health`,
+Prometheus metrics at `/metrics`. Deployed by CI on every push to `main`.
+
 | Phase | Status |
 |---|---|
 | 0 Setup — repo, env, DVC, MLflow | done |

@@ -5,6 +5,10 @@ probability of default, an APPROVE/DECLINE decision and the top reasons (SHAP).
 Around it: versioned data, tracked experiments, CI/CD, drift monitoring and
 drift-triggered retraining.
 
+**Live API:** https://creditguard-production-0556.up.railway.app (`/docs`, `/health`, `/predict`, `/metrics`)
+— served by the v5 model from a checksum-verified release; 20 live out-of-time
+applications scored correctly with SHAP reasons.
+
 ## Data
 
 | | |
@@ -128,7 +132,7 @@ performance measure.)
 ## Engineering
 
 - 58 tests, all passing (hermetic: synthetic fixtures, no data/model needed in CI)
-- CI: tests → Docker build + container health check → Railway deploy
+- CI: tests → Docker build + container health check → Railway deploy (live, auto on push)
 - Model shipped via GitHub Release, verified by SHA-256 at build (pickle safety)
 - Prometheus `/metrics` + Grafana dashboard + 5 alert rules (`docker compose up`)
 - Everything logged to MLflow; data versioned with DVC (local remote)
