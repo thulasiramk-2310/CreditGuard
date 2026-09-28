@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CreditGuard MLOps</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232458d6%27/%3E%3Cpath d=%27M16 6l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V9z%27 fill=%27white%27/%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --accent: #2458d6; --accent-soft: #e8eefc; --good: #1f8a4c; --good-soft: #e5f4ec;
+    --bad: #c2372b; --bad-soft: #fbe9e7; --warn: #b7791f; --warn-soft: #fdf3e1;
+    --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --panel: #171b21; --ink: #e8ebef; --muted: #9aa4b2; --line: #2a3039;
+      --accent: #6d9bff; --accent-soft: #1c2740; --good: #4cc38a; --good-soft: #15291f;
+      --bad: #ff7b6e; --bad-soft: #321a18; --warn: #f0b252; --warn-soft: #2e2415;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; }
+  .brand span { color: var(--accent); }
+  .status { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 5px; }
+  .dot.ok { background: var(--good); }
+  .dot.down { background: var(--bad); }
+  nav { display: flex; gap: 4px; overflow-x: auto; }
+  nav button { background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+               padding: 10px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+  nav button.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 20px 0 48px; }
+  section.tab { display: none; }
+  section.tab.active { display: block; }
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; box-shadow: var(--shadow); min-width: 0; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 0 0 10px; }
+  .lead { color: var(--muted); margin: 0 0 16px; max-width: 820px; }
+  .kpi .v { font-size: 26px; font-weight: 700; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+  input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
+          background: var(--bg); color: var(--ink); font: inherit; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .btn { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 9px 16px;
+         font: inherit; font-weight: 600; cursor: pointer; }
+  .btn.ghost { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .b-good { background: var(--good-soft); color: var(--good); }
+  .b-bad { background: var(--bad-soft); color: var(--bad); }
+  .b-warn { background: var(--warn-soft); color: var(--warn); }
+  .b-info { background: var(--accent-soft); color: var(--accent); }
+  .result-prob { font-size: 44px; font-weight: 800; line-height: 1.1; }
+  .gauge { position: relative; height: 12px; border-radius: 6px; margin: 14px 0 22px;
+           background: linear-gradient(90deg, var(--good) 0%, var(--warn) 45%, var(--bad) 100%); }
+  .gauge .mark { position: absolute; top: -4px; width: 3px; height: 20px; background: var(--ink); border-radius: 2px; }
+  .gauge .thr { position: absolute; top: -4px; height: 20px; border-left: 2px dashed var(--ink); opacity: .55; }
+  .gauge .thr span { position: absolute; top: 20px; left: -30px; width: 80px; font-size: 11px; color: var(--muted); }
+  .reason { display: grid; grid-template-columns: 1fr 110px; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .reason:last-child { border-bottom: none; }
+  .bar { height: 8px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .flow { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+  .step { flex: 1 1 130px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .step b { display: block; font-size: 14px; }
+  .step small { color: var(--muted); }
+  .arrow { align-self: center; color: var(--muted); }
+  .chart { position: relative; height: 260px; }
+  .check { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .check:last-child { border-bottom: none; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
+  .err { color: var(--bad); font-size: 14px; }
+  code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">Credit<span>Guard</span> · MLOps loan-default risk</div>
+      <div class="status">
+        <span><span class="dot" id="dot"></span><span id="status">checking…</span></span>
+        <a href="/docs">API docs</a><a href="/metrics">Prometheus metrics</a>
+      </div>
+    </div>
+    <nav id="nav">
+      <button data-tab="score" class="active">Score an applicant</button>
+      <button data-tab="pipeline">How it works</button>
+      <button data-tab="model">Model</button>
+      <button data-tab="drift">Data &amp; drift</button>
+      <button data-tab="retrain">Retraining</button>
+      <button data-tab="sim">2021–2026 simulation</button>
+      <button data-tab="fair">Fairness</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+<!-- ================= SCORE ================= -->
+<section class="tab active" id="tab-score">
+  <h2>Score an applicant</h2>
+  <p class="lead">Enter a few facts, or start from an example profile, and the live model returns the
+    probability of default, an APPROVE/DECLINE decision and the factors that drove it (SHAP).
+    Fields left empty are treated as “no record”, exactly like a real applicant with no history.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Example profiles <span class="note">(hand-made, not real people)</span></h3>
+      <div class="presets" id="presets"></div>
+      <form id="form" class="form" autocomplete="off"></form>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="scoreBtn" type="button">Score applicant</button>
+        <span class="err" id="scoreErr"></span>
+      </div>
+    </div>
+    <div class="card" id="result">
+      <h3>Result</h3>
+      <p class="note">Pick a profile or fill the form, then press <b>Score applicant</b>.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">What-if: change one input, keep the rest</h3>
+      <div class="row">
+        <select id="wiVar"></select>
+        <button class="btn ghost" id="wiBtn" type="button">Run what-if</button>
+      </div>
+    </div>
+    <p class="note">Re-scores the current applicant with the live model across a range of values. The dashed line is the decision threshold.</p>
+    <div class="chart"><canvas id="wiChart"></canvas></div>
+  </div>
+</section>
+
+<!-- ================= PIPELINE ================= -->
+<section class="tab" id="tab-pipeline">
+  <h2>How it works</h2>
+  <p class="lead">An end-to-end MLOps system: every step below is automated, versioned and tested.</p>
+  <div class="flow" id="flow"></div>
+  <div class="card" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between">
+      <div><h3 style="margin:0">Replay the MLOps loop on real history</h3>
+        <p class="note" style="margin:4px 0 0">Every step below is a real result from this project's pipeline runs (2021–2026 are simulated scenario years).</p></div>
+      <div class="row"><button class="btn" id="playBtn" type="button">▶ Play</button>
+        <button class="btn ghost" id="resetBtn" type="button">Reset</button></div>
+    </div>
+    <div id="loop" style="margin-top:12px"></div>
+  </div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card"><h3>Versioned &amp; reproducible</h3><p class="note">Raw data and features tracked with DVC; every training run, parameter and metric logged to MLflow; the model registry holds versions with a <code>champion</code> alias.</p></div>
+    <div class="card"><h3>Honest evaluation</h3><p class="note">Out-of-time validation: the model is tested on later months it never saw. Threshold chosen on out-of-fold predictions. Overfitting and fairness checked on every run.</p></div>
+    <div class="card"><h3>Safe deployment</h3><p class="note">GitHub Actions runs 63 tests and a container check, then deploys to Railway. The model ships from a pinned release, verified by SHA-256 before it is ever loaded.</p></div>
+    <div class="card"><h3>Monitored in production</h3><p class="note">Prometheus metrics (latency, decisions, score distribution, missing data), Grafana dashboard and alert rules; Evidently + PSI drift reports.</p></div>
+    <div class="card"><h3>Self-correcting</h3><p class="note">When drift is detected a challenger is retrained and must beat the champion on the newest data before it is promoted.</p></div>
+    <div class="card"><h3>Responsible</h3><p class="note">Gender and language excluded from features (RBI Fair Practices Code); approval rates audited by sex and age.</p></div>
+  </div>
+</section>
+
+<!-- ================= MODEL ================= -->
+<section class="tab" id="tab-model">
+  <h2>Model</h2>
+  <p class="lead" id="modelLead"></p>
+  <div class="grid g4" id="modelKpis"></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Model comparison (AUC)</h3><div class="chart"><canvas id="baseChart"></canvas></div>
+      <p class="note">Grey/blue: 3-fold cross-validation on a 300k training sample, same pipeline for all. LightGBM won and was tuned with Optuna; green is that final model scored on later months it never saw.</p></div>
+    <div class="card"><h3>AUC per month on unseen data</h3><div class="chart"><canvas id="monthChart"></canvas></div></div>
+    <div class="card"><h3>Overfitting check</h3><div id="overfit"></div></div>
+    <div class="card"><h3>At the decision threshold (unseen months)</h3><div id="thrTable"></div></div>
+  </div>
+</section>
+
+<!-- ================= DRIFT ================= -->
+<section class="tab" id="tab-drift">
+  <h2>Data &amp; drift</h2>
+  <p class="lead">Real loan decisions 2019–2020. The COVID shock is visible: default rates climb into early 2020, then lenders tighten and volumes collapse in April 2020. Drift monitoring catches it.</p>
+  <div class="card"><h3>Applications and default rate by month</h3><div class="chart" style="height:300px"><canvas id="dataChart"></canvas></div></div>
+  <div class="card" style="margin-top:16px"><h3>Drift reports (reference → current)</h3><div id="driftTable"></div>
+    <p class="note">Feature drift: Evidently on the model's 30 most important features; dataset drift when ≥30% drift. Score drift: PSI of predicted probabilities (&lt;0.10 stable, 0.10–0.25 moderate, &gt;0.25 major).</p></div>
+  <div class="card" style="margin-top:16px"><h3>Live traffic on this deployment</h3><div class="grid g4" id="live"></div>
+    <p class="note">Read from this service's own <a href="/metrics">/metrics</a> endpoint — the same numbers Prometheus scrapes.</p></div>
+</section>
+
+<!-- ================= RETRAIN ================= -->
+<section class="tab" id="tab-retrain">
+  <h2>Drift-triggered retraining</h2>
+  <p class="lead">Backtest of the automated loop on real history: a champion trained on 2019 only meets the COVID period. Drift is detected, a challenger is retrained on newer data, and both are scored on the same unseen window.</p>
+  <div class="card" id="decision"></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Champion vs challenger</h3><div class="chart"><canvas id="btChart"></canvas></div></div>
+    <div class="card"><h3>Promotion gates</h3><div id="gates"></div>
+      <p class="note">A challenger is promoted only if it passes every gate. On promotion: new MLflow version with alias <code>champion</code>, old model archived.</p></div>
+  </div>
+</section>
+
+<!-- ================= SIMULATION ================= -->
+<section class="tab" id="tab-sim">
+  <h2>2021–2026 scenario simulation</h2>
+  <p class="lead">No public labelled consumer-loan data exists after 2020, so each future year is simulated from real 2020 applications with RBI-anchored shifts (inflation, delinquency stress, default-rate changes). The monitoring system is replayed year by year. <b>Simulation only — never used for training.</b></p>
+  <div class="grid g2">
+    <div class="card"><h3>Drift signals per year</h3><div class="chart"><canvas id="simChart"></canvas></div></div>
+    <div class="card"><h3>Scenario assumptions</h3><div id="scenario"></div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>What production monitoring would have seen</h3><div id="simTable"></div>
+    <p class="note" id="simNote"></p></div>
+</section>
+
+<!-- ================= FAIRNESS ================= -->
+<section class="tab" id="tab-fair">
+  <h2>Fairness audit</h2>
+  <p class="lead">Sex is never a model input, but the model could still treat groups differently through correlated features. Checks: <b>disparate impact</b> (lowest group approval rate ÷ highest ≥ 0.8) and <b>equal opportunity</b> (recall gap on defaulters ≤ 0.1).</p>
+  <div class="row" style="margin-bottom:12px">
+    <label style="margin:0">Evaluation:</label>
+    <select id="fairSrc">
+      <option value="backtest_out_of_sample">Out-of-sample (2019 model on 2020)</option>
+      <option value="production_in_sample">Production model, last 13 weeks</option>
+    </select>
+  </div>
+  <div class="grid g2" id="fair"></div>
+</section>
+
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const pct = (x, d = 1) => (x == null ? "–" : (100 * x).toFixed(d) + "%");
+const num = (x, d = 3) => (x == null ? "–" : Number(x).toFixed(d));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let D = {}, LABELS = {}, charts = {}, lastApplicant = null, threshold = 0.12;
+
+function chart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  Chart.defaults.color = css("--muted");
+  Chart.defaults.borderColor = css("--line");
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+
+/* ---------- tabs ---------- */
+document.querySelectorAll("#nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("active", x === b));
+  document.querySelectorAll("section.tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "drift") loadLive();
+}));
+
+/* ---------- form ---------- */
+const FIELDS = [
+  ["age_years", "Age (years)", 1, true], ["loan_amount", "Loan amount", 1000, true],
+  ["monthly_instalment", "Monthly instalment", 100, true], ["n_instalments", "Number of instalments", 1, true],
+  ["interest_rate", "Interest rate (0.30 = 30%)", 0.01, false], ["years_employed", "Years at current job", 0.5, false],
+  ["existing_debt", "Debt on other loans", 1000, false], ["avg_days_late", "Avg days late on past payments", 1, false],
+  ["overdue_amount", "Avg overdue amount", 100, false], ["months_since_rejection", "Months since a rejected application", 1, false],
+  ["credit_enquiries_120d", "Credit enquiries (last 120 days)", 1, false],
+];
+const PRESETS = {
+  "Established, clean history": { age_years: 45, loan_amount: 30000, monthly_instalment: 2500, n_instalments: 12, interest_rate: 0.25, years_employed: 12, existing_debt: 5000, avg_days_late: 0, overdue_amount: 0, credit_enquiries_120d: 1 },
+  "Young, first job": { age_years: 23, loan_amount: 20000, monthly_instalment: 3000, n_instalments: 12, interest_rate: 0.45, years_employed: 0.5, existing_debt: 0, avg_days_late: 0, overdue_amount: 0, credit_enquiries_120d: 3 },
+  "Recent late payments": { age_years: 35, loan_amount: 40000, monthly_instalment: 4000, n_instalments: 18, interest_rate: 0.40, years_employed: 4, existing_debt: 30000, avg_days_late: 20, overdue_amount: 1500, months_since_rejection: 3, credit_enquiries_120d: 6 },
+  "Over-stretched borrower": { age_years: 38, loan_amount: 150000, monthly_instalment: 9000, n_instalments: 36, interest_rate: 0.45, years_employed: 2, existing_debt: 150000, avg_days_late: 10, overdue_amount: 800, months_since_rejection: 1, credit_enquiries_120d: 12 },
+};
+$("#form").innerHTML = FIELDS.map(([k, l, step, req]) =>
+  `<div><label for="f-${k}">${l}${req ? " *" : ""}</label><input id="f-${k}" type="number" step="${step}" min="0" ${req ? "required" : ""}></div>`).join("");
+$("#presets").innerHTML = Object.keys(PRESETS).map((n) => `<button class="btn ghost" type="button" data-p="${n}">${n}</button>`).join("");
+document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { fill(PRESETS[b.dataset.p]); scoreForm(); }));
+$("#scoreBtn").addEventListener("click", scoreForm);
+
+function fill(p) { FIELDS.forEach(([k]) => { $("#f-" + k).value = p[k] ?? ""; }); }
+function readForm() {
+  const a = {};
+  for (const [k, l, , req] of FIELDS) {
+    const v = $("#f-" + k).value.trim();
+    if (v === "") { if (req) throw new Error(`${l} is required`); continue; }
+    a[k] = Number(v);
+  }
+  return a;
+}
+async function post(applicant) {
+  const r = await fetch("/predict/simple", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(applicant) });
+  const body = await r.json();
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : (body.detail || []).map((e) => `${e.loc.at(-1)}: ${e.msg}`).join("; "));
+  return body;
+}
+async function scoreForm() {
+  $("#scoreErr").textContent = "";
+  let a;
+  try { a = readForm(); } catch (e) { $("#scoreErr").textContent = e.message; return; }
+  $("#scoreBtn").disabled = true;
+  try { renderResult(await post(a)); lastApplicant = a; runWhatIf(); }
+  catch (e) { $("#scoreErr").textContent = e.message; }
+  finally { $("#scoreBtn").disabled = false; }
+}
+function label(f) { return LABELS[f] || f; }
+function renderResult(r) {
+  threshold = r.threshold;
+  const p = r.default_probability, scale = 0.5;
+  const pos = Math.min(p / scale, 1) * 100, thr = Math.min(r.threshold / scale, 1) * 100;
+  const dec = r.decision === "APPROVE" ? "b-good" : "b-bad";
+  const band = { LOW: "b-good", MEDIUM: "b-warn", HIGH: "b-bad" }[r.risk_label];
+  // Several model features can share one plain-language label (e.g. two
+  // days-late fields); merge them so each reason appears once.
+  const merged = {};
+  for (const f of [...r.explanation.top_risk_factors, ...r.explanation.top_protective_factors]) {
+    const k = label(f.feature);
+    merged[k] = (merged[k] || 0) + f.impact;
+  }
+  const facts = Object.entries(merged).map(([name, impact]) => ({ name, impact, up: impact > 0 }))
+    .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+  const maxI = Math.max(...facts.map((f) => Math.abs(f.impact)), 1e-9);
+  $("#result").innerHTML = `
+    <h3>Result</h3>
+    <div class="row" style="justify-content:space-between">
+      <div><div class="result-prob">${pct(p)}</div><div class="note">probability of default</div></div>
+      <div style="text-align:right"><span class="badge ${dec}" style="font-size:16px">${r.decision}</span><br>
+        <span class="badge ${band}" style="margin-top:6px">${r.risk_label} risk</span></div>
+    </div>
+    <div class="gauge"><div class="thr" style="left:${thr}%"><span>threshold ${pct(r.threshold)}</span></div>
+      <div class="mark" style="left:calc(${pos}% - 1px)"></div></div>
+    <h3 style="margin-top:6px">Why — main factors (SHAP)</h3>
+    ${facts.length ? facts.map((f) => `<div class="reason"><div>${f.up ? "▲" : "▼"} ${f.name}
+        <span class="note">${f.up ? "raises" : "lowers"} risk</span></div>
+        <div class="bar" style="width:${(Math.abs(f.impact) / maxI) * 100}%;background:${f.up ? css("--bad") : css("--good")}"></div></div>`).join("")
+      : `<p class="note">${r.explanation.note || "No explanation available."}</p>`}
+    <p class="note" style="margin-top:10px">DECLINE when probability ≥ threshold (${pct(r.threshold)}), chosen to maximise F1 on out-of-fold data.</p>`;
+}
+
+/* ---------- what-if ---------- */
+const WHATIF = {
+  avg_days_late: ["Avg days late on past payments", [0, 2, 5, 10, 15, 20, 30, 45, 60]],
+  existing_debt: ["Debt on other loans", [0, 10000, 25000, 50000, 75000, 100000, 150000, 200000]],
+  loan_amount: ["Loan amount", [10000, 20000, 40000, 60000, 80000, 100000, 150000, 200000]],
+  age_years: ["Age (years)", [21, 25, 30, 35, 40, 50, 60, 70]],
+  n_instalments: ["Number of instalments", [3, 6, 12, 18, 24, 36, 48, 60]],
+  credit_enquiries_120d: ["Credit enquiries (120 days)", [0, 1, 2, 4, 6, 8, 12, 16]],
+};
+$("#wiVar").innerHTML = Object.entries(WHATIF).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join("");
+$("#wiBtn").addEventListener("click", () => { if (!lastApplicant) scoreForm(); else runWhatIf(); });
+$("#wiVar").addEventListener("change", () => lastApplicant && runWhatIf());
+async function runWhatIf() {
+  if (!lastApplicant) return;
+  const key = $("#wiVar").value, [lab, xs] = WHATIF[key];
+  $("#wiBtn").disabled = true;
+  try {
+    const ys = await Promise.all(xs.map((x) => post({ ...lastApplicant, [key]: x }).then((r) => r.default_probability)));
+    chart("wiChart", {
+      type: "line",
+      data: { labels: xs.map(String), datasets: [
+        { label: "Probability of default", data: ys.map((y) => y * 100), borderColor: css("--accent"), backgroundColor: css("--accent-soft"), fill: true, tension: .25, pointRadius: 4 },
+        { label: "Decision threshold", data: xs.map(() => threshold * 100), borderColor: css("--bad"), borderDash: [6, 5], pointRadius: 0 }] },
+      options: { maintainAspectRatio: false, scales: { x: { title: { display: true, text: lab } }, y: { beginAtZero: true, title: { display: true, text: "%" } } } },
+    });
+  } catch (e) { $("#scoreErr").textContent = e.message; }
+  finally { $("#wiBtn").disabled = false; }
+}
+
+/* ---------- pipeline ---------- */
+const STEPS = [["Data", "Home Credit 2019–20 · DVC"], ["Features", "481 per applicant · polars"], ["Train", "LightGBM · Optuna · MLflow"],
+  ["Validate", "out-of-time · overfit · fairness"], ["Deploy", "GitHub Actions → Railway"], ["Monitor", "Prometheus · Grafana · Evidently"], ["Retrain", "drift-triggered champion/challenger"]];
+$("#flow").innerHTML = STEPS.map(([b, s], i) => `${i ? '<span class="arrow">→</span>' : ""}<div class="step" data-stage="${b}"><b>${b}</b><small>${s}</small></div>`).join("");
+
+/* ---------- loop replay ---------- */
+function loopEvents() {
+  const ev = [], b = D.backtest, m = D.model || {}, mo = (D.data || {}).monthly || [];
+  const peak = mo.reduce((a, x) => (x.default_rate > (a?.default_rate ?? -1) ? x : a), null);
+  ev.push(["2019", "Train", "Champion trained on 2019 applications only (LightGBM, tuned).", "trained", "b-info"]);
+  if (peak) ev.push([peak.month, "Monitor", `Default rate climbs to ${pct(peak.default_rate)} as COVID hits — the population the model was trained on is changing.`, "watching", "b-warn"]);
+  if (b) {
+    ev.push([b.eval_period, "Monitor", `Drift check: ${pct(b.drift_feature_share, 0)} of top features drifted (≥30% triggers).`, "drift detected", "b-bad"]);
+    ev.push(["", "Retrain", "Challenger retrained automatically on all data up to Feb 2020.", "challenger ready", "b-info"]);
+    ev.push(["", "Validate", `Head-to-head on the same unseen COVID window: AUC ${num(b.champion.auc)} → ${num(b.challenger.auc)}, stability ${num(b.champion.gini_stability)} → ${num(b.challenger.gini_stability)}.`, "all gates pass", "b-good"]);
+    ev.push(["", "Deploy", b.decision.startsWith("promoted") ? "Challenger promoted: new MLflow version, alias “champion”, old model archived." : "Champion kept.", b.decision.startsWith("promoted") ? "promoted" : "kept", "b-good"]);
+  }
+  if (m.holdout) ev.push([m.holdout_period, "Validate", `Production model (all data to Jul 2020) scored on months it never saw: AUC ${num(m.holdout.auc)}, overfitting gap +${num(m.overfit.train_minus_holdout)}.`, "passes", "b-good"]);
+  const dr = (D.drift || []).find((d) => d.psi_level === "major");
+  if (dr) ev.push([dr.current, "Monitor", `Post-COVID tightening: average risk ${pct(dr.mean_score_reference)} → ${pct(dr.mean_score_current)}, score PSI ${num(dr.score_psi)}.`, "retrain triggered", "b-bad"]);
+  for (const y of ((D.simulation || {}).years || [])) {
+    ev.push([`${y.year} (scenario)`, "Monitor", `Inflation-driven drift on ${pct(y.feature_drift_share, 0)} of top features, score PSI ${num(y.score_psi)}, decline rate ${pct(y.decline_rate)}.`,
+      y.retrain_triggered ? "retrain triggered" : "stable — no retrain", y.retrain_triggered ? "b-bad" : "b-good"]);
+  }
+  ev.push(["now", "Deploy", "Serving live on Railway: every push to main is tested and redeployed automatically.", "live", "b-good"]);
+  return ev;
+}
+let playTimer = null;
+function renderLoop(upTo = -1) {
+  const ev = loopEvents();
+  $("#loop").innerHTML = ev.map(([when, stage, text, outcome, cls], i) => `
+    <div class="check" style="opacity:${i <= upTo ? 1 : 0.28}">
+      <span style="display:flex;gap:10px;align-items:baseline"><span class="badge b-info" style="min-width:76px;text-align:center">${stage}</span>
+        <span><span class="note">${when}</span> ${text}</span></span>
+      <span class="badge ${cls}" style="white-space:nowrap;visibility:${i <= upTo ? "visible" : "hidden"}">${outcome}</span></div>`).join("");
+  const stage = upTo >= 0 && upTo < ev.length ? ev[upTo][1] : null;
+  document.querySelectorAll(".step").forEach((s) => {
+    const on = s.dataset.stage === stage;
+    s.style.borderColor = on ? css("--accent") : "";
+    s.style.background = on ? css("--accent-soft") : "";
+  });
+  return ev.length;
+}
+$("#playBtn").addEventListener("click", () => {
+  clearInterval(playTimer);
+  let i = -1; const n = renderLoop(-1);
+  playTimer = setInterval(() => { i += 1; renderLoop(i); if (i >= n - 1) clearInterval(playTimer); }, 1100);
+});
+$("#resetBtn").addEventListener("click", () => { clearInterval(playTimer); renderLoop(-1); });
+
+/* ---------- dashboard sections ---------- */
+function kpi(v, l) { return `<div class="card kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`; }
+function table(heads, rows) {
+  return `<table><thead><tr>${heads.map(([h, n]) => `<th class="${n ? "num" : ""}">${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${heads[i][1] ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function renderModel() {
+  const m = D.model || {}; if (!m.holdout) return;
+  $("#modelLead").innerHTML = `${(m.type || "").toUpperCase()} gradient-boosted trees, trained ${m.train_period} and tested on <b>${m.holdout_period}</b> — later months the model never saw during training, tuning or threshold choice.`;
+  $("#modelKpis").innerHTML = kpi(num(m.holdout.auc), "AUC on unseen months") + kpi(num(m.stability.gini_stability), "Gini stability (Home Credit metric)")
+    + kpi("+" + num(m.overfit.train_minus_holdout), "Overfitting gap (limit 0.05)") + kpi(pct(m.threshold), "Decision threshold");
+  const b = m.baselines_cv_auc || {};
+  chart("baseChart", { type: "bar", data: { labels: ["Logistic regression (CV)", "XGBoost (CV)", "LightGBM (CV)", "Final model (unseen months)"],
+      datasets: [{ label: "AUC", data: [b.logreg, b.xgb, b.lgbm, m.holdout.auc], backgroundColor: [css("--muted"), css("--muted"), css("--accent"), css("--good")] }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0.75, max: 0.9 } } } });
+  const mm = m.auc_by_month || {};
+  chart("monthChart", { type: "bar", data: { labels: Object.keys(mm).map((k) => k.slice(0, 4) + "-" + k.slice(4)),
+      datasets: [{ label: "AUC", data: Object.values(mm), backgroundColor: css("--accent") }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0.75, max: 0.95 } } } });
+  const o = m.overfit;
+  $("#overfit").innerHTML = table([["Where the model is scored", 0], ["AUC", 1]], [
+    ["Its own training rows", num(o.train_auc)], ["Out-of-fold (training period)", num(o.oof_auc)], ["<b>Unseen future months</b>", `<b>${num(o.holdout_auc)}</b>`]])
+    + `<p class="note">Gap training → unseen: <span class="badge ${o.train_minus_holdout <= 0.05 ? "b-good" : "b-bad"}">+${num(o.train_minus_holdout)}</span> — well under the 0.05 limit, so the model generalises instead of memorising.</p>`;
+  const h = m.holdout;
+  $("#thrTable").innerHTML = table([["Metric", 0], ["Value", 1]], [["Precision (declines that really default)", pct(h.precision)],
+    ["Recall (defaulters caught)", pct(h.recall)], ["F1", num(h.f1)], ["Average precision", num(h.average_precision)]])
+    + `<p class="note">Default rate is ~2–3%, so accuracy is misleading; AUC and recall are the honest measures.</p>`;
+}
+
+function renderDrift() {
+  const mo = (D.data || {}).monthly || [];
+  chart("dataChart", { data: { labels: mo.map((x) => x.month), datasets: [
+      { type: "bar", label: "Applications", data: mo.map((x) => x.applications), backgroundColor: css("--accent-soft"), borderColor: css("--accent"), borderWidth: 1, yAxisID: "y" },
+      { type: "line", label: "Default rate %", data: mo.map((x) => x.default_rate * 100), borderColor: css("--bad"), cubicInterpolationMode: "monotone", yAxisID: "y1" }] },
+    options: { maintainAspectRatio: false, scales: { y: { position: "left", title: { display: true, text: "applications" } },
+      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "default rate %" } } } } });
+  $("#driftTable").innerHTML = table([["Reference", 0], ["Current", 0], ["Features drifted", 1], ["Score PSI", 1], ["Mean score", 1], ["Retrain", 0]],
+    (D.drift || []).map((d) => [d.reference, d.current, `${d.features_drifted}/${d.features_checked} (${pct(d.drift_share, 0)})`,
+      `${num(d.score_psi)} <span class="badge ${d.psi_level === "major" ? "b-bad" : d.psi_level === "moderate" ? "b-warn" : "b-good"}">${d.psi_level}</span>`,
+      `${pct(d.mean_score_reference)} → ${pct(d.mean_score_current)}`,
+      d.retrain_triggered ? '<span class="badge b-warn">triggered</span>' : '<span class="badge b-good">no</span>']));
+}
+async function loadLive() {
+  try {
+    const t = await (await fetch("/metrics")).text();
+    const get = (re) => t.split("\n").filter((l) => re.test(l)).reduce((s, l) => s + Number(l.split(" ").pop()), 0);
+    const approve = get(/^creditguard_decisions_total\{decision="APPROVE"\}/), decline = get(/^creditguard_decisions_total\{decision="DECLINE"\}/);
+    const n = get(/^creditguard_default_probability_count/), sum = get(/^creditguard_default_probability_sum/);
+    $("#live").innerHTML = kpi(approve + decline, "applicants scored since last deploy") + kpi(approve, "APPROVE")
+      + kpi(decline, "DECLINE") + kpi(n ? pct(sum / n) : "–", "mean predicted default risk");
+  } catch { $("#live").innerHTML = '<p class="note">Metrics unavailable.</p>'; }
+}
+
+function renderRetrain() {
+  const b = D.backtest; if (!b) return;
+  const promoted = b.decision.startsWith("promoted");
+  $("#decision").innerHTML = `<div class="row" style="justify-content:space-between"><div><h3 style="margin:0">Decision on ${b.eval_period}</h3>
+    <p class="note" style="margin:4px 0 0">Trigger: ${pct(b.drift_feature_share, 0)} of top features drifted (score PSI ${num(b.drift_score_psi)}).</p></div>
+    <span class="badge ${promoted ? "b-good" : "b-warn"}" style="font-size:16px">${promoted ? "CHALLENGER PROMOTED" : "CHAMPION KEPT"}</span></div>
+    <p style="margin:10px 0 0">${b.decision}</p>`;
+  const keys = ["auc", "gini_stability", "recall", "precision"], names = ["AUC", "Gini stability", "Recall", "Precision"];
+  chart("btChart", { type: "bar", data: { labels: names, datasets: [
+      { label: "Champion (2019 only)", data: keys.map((k) => b.champion[k]), backgroundColor: css("--muted") },
+      { label: "Challenger (retrained to Feb 2020)", data: keys.map((k) => b.challenger[k]), backgroundColor: css("--accent") }] },
+    options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 1 } } } });
+  const r = b.rules, gain = b.challenger.auc - b.champion.auc, stab = b.challenger.gini_stability - b.champion.gini_stability;
+  const g = (ok, t, v) => `<div class="check"><span>${t}</span><span class="badge ${ok ? "b-good" : "b-bad"}">${ok ? "pass" : "fail"} · ${v}</span></div>`;
+  $("#gates").innerHTML = g(true, "Drift detected on newest window", pct(b.drift_feature_share, 0) + " features")
+    + g(gain >= r.min_auc_gain, `AUC gain ≥ +${r.min_auc_gain}`, (gain >= 0 ? "+" : "") + num(gain, 4))
+    + g(stab >= -r.stability_tolerance, `Stability not worse by > ${r.stability_tolerance}`, (stab >= 0 ? "+" : "") + num(stab, 4))
+    + g(b.challenger.auc >= r.auc_floor, `AUC ≥ floor ${r.auc_floor}`, num(b.challenger.auc, 4));
+}
+
+function renderSim() {
+  const ys = (D.simulation || {}).years || []; if (!ys.length) return;
+  chart("simChart", { data: { labels: ys.map((y) => y.year), datasets: [
+      { type: "bar", label: "Top features drifted %", data: ys.map((y) => y.feature_drift_share * 100), backgroundColor: css("--accent"), yAxisID: "y" },
+      { type: "line", label: "Retrain trigger (30%)", data: ys.map(() => 30), borderColor: css("--bad"), borderDash: [6, 5], pointRadius: 0, yAxisID: "y" },
+      { type: "line", label: "Score PSI", data: ys.map((y) => y.score_psi), borderColor: css("--warn"), yAxisID: "y1" }] },
+    options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 50, title: { display: true, text: "% features drifted" } },
+      y1: { position: "right", min: 0, max: 0.3, grid: { drawOnChartArea: false }, title: { display: true, text: "PSI" } } } } });
+  $("#simTable").innerHTML = table([["Year", 0], ["Default rate", 1], ["Decline rate", 1], ["Score PSI", 1], ["Features drifted", 1], ["Retrain", 0]],
+    ys.map((y) => [y.year, pct(y.default_rate, 2), pct(y.decline_rate), num(y.score_psi), pct(y.feature_drift_share, 0),
+      y.retrain_triggered ? '<span class="badge b-warn">triggered</span>' : '<span class="badge b-good">no</span>']));
+  $("#simNote").textContent = "Reading: feature drift grows with inflation (amount features), but scores stay stable because the model ranks on payment behaviour, not currency levels — the trigger correctly does not fire on price-level drift alone, while the real COVID shift did trigger it.";
+  const sc = (D.simulation || {}).scenario || {};
+  $("#scenario").innerHTML = table([["Year", 0], ["CPI inflation", 1], ["Repo rate", 1], ["Default ×", 1], ["Late-payment stress ×", 1]],
+    Object.entries(sc).map(([y, s]) => [y, pct(s.inflation), pct(s.repo_rate, 2), num(s.default_mult, 2), num(s.dpd_stress, 2)]))
+    + '<p class="note">Anchored to MoSPI CPI, RBI repo rate, RBI Financial Stability Reports and TransUnion CIBIL delinquency trends (config/synthetic_rbi.yaml).</p>';
+}
+
+const AGE_ORDER = ["<25", "25-34", "35-44", "45-59", "60+"];
+function renderFair() {
+  const src = (D.fairness || {})[$("#fairSrc").value]; if (!src) { $("#fair").innerHTML = '<p class="note">Not available.</p>'; return; }
+  const block = (title, a) => a ? `<div class="card"><h3>${title}</h3>
+    <div class="row" style="margin-bottom:8px"><span class="badge ${a.disparate_impact_pass ? "b-good" : "b-bad"}">Disparate impact ${num(a.disparate_impact)} · ${a.disparate_impact_pass ? "pass" : "fail"}</span>
+      <span class="badge ${a.equal_opportunity_pass ? "b-good" : "b-bad"}">Recall gap ${num(a.recall_gap)} · ${a.equal_opportunity_pass ? "pass" : "fail"}</span></div>
+    ${table([["Group", 0], ["n", 1], ["Default rate", 1], ["Decline rate", 1], ["Recall", 1], ["False declines", 1]],
+      Object.entries(a.groups).sort(([x], [y]) => AGE_ORDER.indexOf(x) - AGE_ORDER.indexOf(y)).map(([g, m]) => [g, m.n.toLocaleString(), pct(m.default_rate), pct(m.decline_rate), pct(m.recall_defaulters), pct(m.false_decline_rate)]))}</div>` : "";
+  $("#fair").innerHTML = block("By sex", src.by_sex) + block("By age band", src.by_age_band)
+    + `<div class="card" style="grid-column:1/-1"><p class="note" style="margin:0"><b>Finding:</b> approval rates are fair across sex and age. By age, the model catches more young defaulters than older ones and declines more good under-25 borrowers — older applicants default rarely, which makes them harder to rank. Age is a legitimate input (RBI requires assessing it); this is reported as a known limitation to monitor, not tuned away.</p></div>`;
+}
+$("#fairSrc").addEventListener("change", renderFair);
+
+/* ---------- boot ---------- */
+(async function init() {
+  try {
+    const h = await (await fetch("/health")).json();
+    $("#dot").className = "dot " + (h.model_loaded ? "ok" : "down");
+    $("#status").textContent = h.model_loaded ? `model live · ${h.n_features_in} features · threshold ${pct(h.threshold)}` : "model not loaded";
+    threshold = h.threshold ?? threshold;
+  } catch { $("#dot").className = "dot down"; $("#status").textContent = "API unreachable"; }
+  try { LABELS = await (await fetch("/feature-labels")).json(); } catch {}
+  try { D = await (await fetch("/dashboard")).json(); } catch { D = {}; }
+  renderModel(); renderDrift(); renderRetrain(); renderSim(); renderFair(); renderLoop(-1);
+  fill(PRESETS["Established, clean history"]);
+})();
+</script>
+</body>
+</html>

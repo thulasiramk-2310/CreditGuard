@@ -54,3 +54,8 @@ cread.txt
 *cred*.txt
 .env.*
 !.env.example
+
+# The demo UI page is source, not a generated report
+!src/api/static/*.html
+# Browser-automation screenshots
+.playwright-mcp/
