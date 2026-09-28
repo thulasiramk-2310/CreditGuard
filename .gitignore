@@ -52,3 +52,5 @@ Thumbs.db
 # Local credential files: never commit, upload or build
 cread.txt
 *cred*.txt
+.env.*
+!.env.example
