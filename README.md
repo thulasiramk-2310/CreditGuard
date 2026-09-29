@@ -383,7 +383,24 @@ Each run writes `reports/retrain_<time>.json` (drift, both models' metrics,
 decision + reason) and an MLflow run named `retrain-promoted` / `retrain-rejected`.
 `--dry-run` evaluates without promoting.
 
-Scheduling: the training data may not leave this machine (competition
-license), so the loop runs locally — e.g. Windows Task Scheduler / cron
-weekly — and a promotion is shipped with `scripts/publish_model.py` +
-redeploy (Phase 4).
+### Automated weekly run (no human steps)
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\schedule_retrain.ps1   # register (Sunday 02:00)
+python -m src.pipelines.auto_retrain --plan-only                       # what it would do now
+```
+Windows Task Scheduler runs `src.pipelines.auto_retrain` every week (the
+training data may not leave this machine, so the job runs where the data is;
+missed runs start when the laptop is next on):
+1. **New data?** Compares the newest labelled week with the champion's
+   `trained_through_week` and the last week already checked; fewer than 4 new
+   labelled weeks → skip.
+2. **Plans the windows itself:** evaluation = newest 13 unseen weeks, drift
+   reference = last 26 weeks the champion trained on.
+3. **Runs the loop above:** drift → challenger → head-to-head → gates.
+4. **Ships a promotion:** publishes a GitHub Release, commits only
+   `deploy/model.lock.json` and pushes; CI tests, builds and deploys it.
+
+Logs: `logs/auto_retrain.log`; decision records: `reports/auto_retrain_*.json`;
+a lock file prevents overlapping runs. Replay on history (never promotes):
+`python -m src.pipelines.auto_retrain --champion-path models/backtest/model_pipeline.joblib --as-of-week 73`
+→ drift 47% → challenger AUC 0.8388 vs 0.8355 → promoted.

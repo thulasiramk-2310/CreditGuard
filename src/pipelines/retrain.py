@@ -150,7 +150,9 @@ def run(args) -> dict:
                     "holdout_metrics": {k: chall_m[k] for k in
                                         ("auc", "average_precision", "precision", "recall", "f1")},
                     "created_at": datetime.now().isoformat(timespec="seconds"),
-                    "promoted_by": "src.pipelines.retrain", "eval_weeks": args.eval_weeks}
+                    "promoted_by": "src.pipelines.retrain", "eval_weeks": args.eval_weeks,
+                    # the challenger was fit on weeks before the evaluation window
+                    "trained_through_week": args.eval_weeks[0] - 1}
             record["registered_version"] = promote(challenger, meta, X_ev.head(3),
                                                    register=not args.no_register)
     print(record["decision"])

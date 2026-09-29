@@ -51,7 +51,11 @@ Three signals, run by `src/monitoring/drift.py` and the live metrics:
    of missing features per request; alerts fire on a decline-rate shift or a
    missing-feature spike.
 
-Drift (dataset drift or PSI > 0.25) triggers retraining. *Concept* drift
+Drift (dataset drift or PSI > 0.25) triggers retraining. **Automation:** a
+weekly Windows Task Scheduler job (`src.pipelines.auto_retrain`) checks for
+new labelled weeks, runs the drift check, retrains and applies the promotion
+gates, and on promotion publishes the model and pushes the lock file — CI then
+deploys it to Railway. No human step between new data and a deployed model. *Concept* drift
 (accuracy loss) is only visible once loans mature and labels arrive, so AUC is
 re-measured per month on labelled data. Example: COVID-2020 — 47% of top
 features drifted, PSI 0.267, retraining triggered; for the synthetic

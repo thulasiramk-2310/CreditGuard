@@ -61,3 +61,5 @@ cread.txt
 .playwright-mcp/
 # Recorded walkthrough videos
 demo/
+# Automated retraining logs
+logs/

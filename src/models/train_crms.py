@@ -157,6 +157,9 @@ def main() -> None:
         "train_period": week_range(train_df),
         "holdout_period": week_range(hold_df),
         "holdout_weeks": args.holdout_weeks,
+        # The production model is refit on every week (step 4): the automated
+        # retraining job treats only weeks after this one as new data.
+        "trained_through_week": int(df["WEEK_NUM"].max()),
     }
     del df
     gc.collect()

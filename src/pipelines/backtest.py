@@ -53,6 +53,7 @@ def train_champion(until_week: int, sample: int, folds: int) -> None:
     (BACKTEST_DIR / "model_meta.json").write_text(json.dumps({
         "model_type": model_type, "params": params, "decision_threshold": threshold,
         "train_period": period, "n_train_rows": len(X), "purpose": "backtest champion",
+        "trained_through_week": until_week - 1,
     }, indent=2))
     print(f"backtest champion: {model_type} on {len(X):,} rows ({period}), threshold {threshold:.4f}")
 
