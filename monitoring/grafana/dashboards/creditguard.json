@@ -89,7 +89,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(creditguard_decisions_total{decision=\"DECLINE\"}[1h])) or vector(0)) / clamp_min(sum(rate(creditguard_decisions_total[1h])), 1e-9)",
+          "expr": "(sum(rate(creditguard_decisions_total{decision=\"DECLINE\"}[1h])) or vector(0)) / clamp_min((sum(rate(creditguard_decisions_total[1h])) or vector(0)), 1e-9)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -359,7 +359,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\",status=~\"4..|5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\"}[5m])), 1e-9)",
+          "expr": "(sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\",status=~\"4..|5..\"}[5m])) or vector(0)) / clamp_min((sum(rate(creditguard_requests_total{endpoint=~\"/predict.*\"}[5m])) or vector(0)), 1e-9)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
